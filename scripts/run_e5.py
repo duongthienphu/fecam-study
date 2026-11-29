@@ -2,10 +2,10 @@
 
 For each supplied checkpoint (default: training seed 1):
   1. Extract frozen-backbone features once (train without augmentation, test).
-  2. Optional sanity check: beta=(1, 1) on full train must reproduce the E1
+  2. Optional sanity check: alpha=(1, 1) on full train must reproduce the E1
      classwise summary for that checkpoint (same pipeline, cached features).
   3. For each validation split seed: hold out val_fraction of train images per
-     class, fit on the rest, score the 9 (beta_base, beta_inc) pairs on val and
+     class, fit on the rest, score the 9 (alpha_base, alpha_inc) pairs on val and
      select the best shared level and best pair. selection.json is written
      before any test evaluation of the selected configs.
   4. Refit the selected configs on 100% of train and evaluate on test.
@@ -27,7 +27,7 @@ from run_experiment import (ROOT, checkpoint_sha256, load_config, make_loader, p
                             validate_checkpoint, write_json)
 from src.data.datasets import load_cifar100
 from src.data.task_split import TaskSplit
-from src.engine.e5 import BETAS, PAIRS, run_incremental, select, split_validation
+from src.engine.e5 import ALPHAS, PAIRS, run_incremental, select, split_validation
 from src.engine.extract_features import extract_features
 from src.engine.train_base import load_checkpoint
 
@@ -68,7 +68,7 @@ def regression_check(result, e1_summary_path, checkpoint_sha):
     got = [s['seen_accuracy'] for s in result['sessions']]
     diff = max(abs(a - b) for a, b in zip(expected, got))
     if len(expected) != len(got) or diff > REGRESSION_TOLERANCE_PP:
-        raise AssertionError(f'E5 beta=(1,1) does not reproduce E1: E1={expected}, E5={got}')
+        raise AssertionError(f'E5 alpha=(1,1) does not reproduce E1: E1={expected}, E5={got}')
     print(f'Regression check vs E1 passed (max diff {diff:.4f} pp)', flush=True)
     return {'e1_summary': str(Path(e1_summary_path).resolve()), 'max_abs_diff_pp': diff,
             'e1_seen_accuracy': expected, 'e5_seen_accuracy': got}
@@ -89,8 +89,8 @@ def main(argv=None):
 
     base_config = load_config(ROOT / args.config)
     e5_cfg = base_config['e5']
-    if tuple(e5_cfg['betas']) != BETAS:
-        raise ValueError(f'E5 betas must be {BETAS}')
+    if tuple(e5_cfg['alphas']) != ALPHAS:
+        raise ValueError(f'E5 alphas must be {ALPHAS}')
     output = Path(args.output_dir)
     output = output if output.is_absolute() else ROOT / output
     output.mkdir(parents=True, exist_ok=True)
@@ -140,13 +140,13 @@ def main(argv=None):
             fit, val = split_validation(y.numpy(), rows.numpy(), e5_cfg['val_fraction'], split_seed)
             fit, val = torch.from_numpy(fit), torch.from_numpy(val)
             results = []
-            for beta_base, beta_inc in PAIRS:
+            for alpha_base, alpha_inc in PAIRS:
                 start = perf_counter()
                 result = run_incremental(classifier_cfg, split.tasks, x[fit], y[fit],
-                                         x[val], y[val], beta_base, beta_inc)
+                                         x[val], y[val], alpha_base, alpha_inc)
                 result.update(backbone_seed=seed, split_seed=split_seed, stage='validation')
                 results.append(result)
-                print(f'[val] seed{seed} split{split_seed} beta=({beta_base},{beta_inc}) '
+                print(f'[val] seed{seed} split{split_seed} alpha=({alpha_base},{alpha_inc}) '
                       f'final={result["final_acc"]:.2f} base={result["final_base_acc"]:.2f} '
                       f'inc={result["final_incremental_acc"]:.2f} ({perf_counter() - start:.0f}s)',
                       flush=True)
@@ -168,7 +168,7 @@ def main(argv=None):
                 test_cache[key] = run_incremental(classifier_cfg, split.tasks, x, y, tx, ty,
                                                   *choice[role])
                 test_cache[key].update(backbone_seed=seed, stage='test')
-                print(f'[test] seed{seed} beta={tuple(choice[role])} '
+                print(f'[test] seed{seed} alpha={tuple(choice[role])} '
                       f'final={test_cache[key]["final_acc"]:.2f}', flush=True)
     report.update(
         validation=validation, selection=selections,

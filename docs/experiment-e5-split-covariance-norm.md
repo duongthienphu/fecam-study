@@ -10,12 +10,12 @@ chung không?
 
 ## Thiết kế
 
-Mức chuẩn hóa β áp lên covariance sau shrinkage S (Eq. 8):
+Mức chuẩn hóa α áp lên covariance sau shrinkage S (Eq. 8):
 
-R_β = D^(−β/2) · S · D^(−β/2), D = diag(S)
+R_α = D^(−α/2) · S · D^(−α/2), D = diag(S)
 
-β = 0 giữ nguyên S; β = 1 đúng Eq. (7). Thử β ∈ {0; 0,5; 1} cho lớp base và lớp
-incremental → 9 cặp (β_base, β_inc). Ba cặp bằng nhau là đối chứng dùng chung.
+α = 0 giữ nguyên S; α = 1 đúng Eq. (7). Thử α ∈ {0; 0,5; 1} cho lớp base và lớp
+incremental → 9 cặp (α_base, α_inc). Ba cặp bằng nhau là đối chứng dùng chung.
 
 Giữ cố định trong mọi cấu hình: checkpoint backbone **seed 1** (class order 1993),
 FeCAM classwise, Tukey β = 0,5, shrinkage γ1 = γ2 = 1, L2 như E1 (chuẩn hóa query
@@ -29,25 +29,25 @@ chia validation (1, 2, 3); đây là "seed" trong bảng test.
 - mức chung tốt nhất: trong 3 cặp bằng nhau;
 - cặp riêng tốt nhất: trong cả 9 cặp;
 - tiêu chí: Final Acc (100 lớp) trên validation; hòa → Avg Acc → ưu tiên mức
-  chung → β gần 1 (gần paper).
+  chung → α gần 1 (gần paper).
 
 `selection.json` được ghi trước khi đánh giá test; test chỉ chạy cho các cấu
 hình đã chọn, fit lại trên 100% ảnh train.
 
-**Kiểm tra hồi quy.** Nếu truyền `--e1-summaries`, cấu hình β = (1, 1) fit trên
+**Kiểm tra hồi quy.** Nếu truyền `--e1-summaries`, cấu hình α = (1, 1) fit trên
 100% train phải tái tạo accuracy từng session của E1 classwise seed 1 (sai số
 ≤ 0,1 điểm %), xác nhận pipeline dùng feature cache giống `run_experiment.py`.
 
 ## Hạn chế cần nêu khi báo cáo
 
 - **Validation lớp base lạc quan.** Backbone đã thấy toàn bộ ảnh train lớp base,
-  kể cả 10% giữ lại, nên accuracy validation của lớp base cao hơn thực tế; β_base
+  kể cả 10% giữ lại, nên accuracy validation của lớp base cao hơn thực tế; α_base
   được chọn có thể lệch. Lớp incremental không bị ảnh hưởng.
-- **Thang khoảng cách.** Với β < 1, khoảng cách Mahalanobis giữ thang phương sai
-  feature; khi β_base ≠ β_inc, hai nhóm có thang khoảng cách khác nhau và argmin
+- **Thang khoảng cách.** Với α < 1, khoảng cách Mahalanobis giữ thang phương sai
+  feature; khi α_base ≠ α_inc, hai nhóm có thang khoảng cách khác nhau và argmin
   nghiêng về một nhóm. Lợi/thiệt quan sát được gồm cả hiệu ứng thang này, không
   chỉ "chất lượng covariance". Cột Acc_base/Acc_incremental cho thấy sự dịch chuyển đó.
-- Một checkpoint: test cho một cặp β là tất định; các dòng test giữa các seed chia
+- Một checkpoint: test cho một cặp α là tất định; các dòng test giữa các seed chia
   chỉ khác nhau khi lựa chọn khác nhau. Dòng giống nhau nghĩa là lựa chọn ổn định.
 
 ## Chạy

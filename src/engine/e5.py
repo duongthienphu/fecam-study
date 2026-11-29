@@ -1,6 +1,6 @@
 """E5: separate covariance-normalization levels for base and incremental classes.
 
-Works on cached frozen-backbone features, so the 9 (beta_base, beta_inc) pairs
+Works on cached frozen-backbone features, so the 9 (alpha_base, alpha_inc) pairs
 cost one feature extraction per checkpoint. Base = task-0 classes (used to train
 the backbone); incremental = classes of tasks 1..T added after freezing.
 """
@@ -13,8 +13,8 @@ import torch
 from src.evaluation.metrics import CLMetrics
 from src.models.fecam import FeCAM
 
-BETAS = (0.0, 0.5, 1.0)
-PAIRS = tuple(product(BETAS, BETAS))  # (beta_base, beta_inc); 3 diagonal = shared controls
+ALPHAS = (0.0, 0.5, 1.0)
+PAIRS = tuple(product(ALPHAS, ALPHAS))  # (alpha_base, alpha_inc); 3 diagonal = shared controls
 
 
 def split_validation(labels, rows, fraction, seed):
@@ -51,7 +51,7 @@ def make_classifier(classifier_cfg):
     )
 
 
-def run_incremental(classifier_cfg, tasks, fit_x, fit_y, eval_x, eval_y, beta_base, beta_inc):
+def run_incremental(classifier_cfg, tasks, fit_x, fit_y, eval_x, eval_y, alpha_base, alpha_inc):
     """Learn tasks in order and evaluate on seen classes after each one.
 
     Mirrors the evaluate loop of scripts/run_experiment.py (seen accuracy is the
@@ -68,7 +68,7 @@ def run_incremental(classifier_cfg, tasks, fit_x, fit_y, eval_x, eval_y, beta_ba
     for task_id, task in enumerate(tasks):
         mask = torch.isin(fit_y, torch.tensor(task))
         classifier.update(fit_x[mask], fit_y[mask],
-                          corr_norm_beta=beta_base if task_id == 0 else beta_inc)
+                          corr_norm_alpha=alpha_base if task_id == 0 else alpha_inc)
         seen = np.isin(eval_np, [c for t in tasks[:task_id + 1] for c in t])
         prediction = classifier.predict(eval_x[torch.from_numpy(seen)]).numpy()
         truth = eval_np[seen]
@@ -90,8 +90,8 @@ def run_incremental(classifier_cfg, tasks, fit_x, fit_y, eval_x, eval_y, beta_ba
         })
     final = metrics.compute()
     return {
-        'beta_base': beta_base, 'beta_inc': beta_inc,
-        'shared_control': beta_base == beta_inc,
+        'alpha_base': alpha_base, 'alpha_inc': alpha_inc,
+        'shared_control': alpha_base == alpha_inc,
         'avg_acc': float(final['avg_acc']), 'final_acc': sessions[-1]['seen_accuracy'],
         'final_base_acc': sessions[-1]['base_accuracy'],
         'final_incremental_acc': sessions[-1]['incremental_accuracy'],
@@ -100,20 +100,20 @@ def run_incremental(classifier_cfg, tasks, fit_x, fit_y, eval_x, eval_y, beta_ba
 
 
 def _rank_key(result):
-    # Higher Final, then higher Avg; ties prefer a shared level, then betas near (1, 1) (paper).
+    # Higher Final, then higher Avg; ties prefer a shared level, then alphas near (1, 1) (paper).
     return (result['final_acc'], result['avg_acc'], result['shared_control'],
-            -abs(1 - result['beta_base']) - abs(1 - result['beta_inc']))
+            -abs(1 - result['alpha_base']) - abs(1 - result['alpha_inc']))
 
 
 def select(results):
     """Pick the best shared level (diagonal pairs) and best pair (all 9) on validation."""
-    if sorted((r['beta_base'], r['beta_inc']) for r in results) != sorted(PAIRS):
+    if sorted((r['alpha_base'], r['alpha_inc']) for r in results) != sorted(PAIRS):
         raise ValueError('Selection needs exactly the 9 E5 validation pairs')
     best_shared = max((r for r in results if r['shared_control']), key=_rank_key)
     best_pair = max(results, key=_rank_key)
     return {
-        'criterion': 'validation final_acc; ties: avg_acc, shared level, betas closest to 1',
-        'shared': [best_shared['beta_base'], best_shared['beta_inc']],
-        'pair': [best_pair['beta_base'], best_pair['beta_inc']],
+        'criterion': 'validation final_acc; ties: avg_acc, shared level, alphas closest to 1',
+        'shared': [best_shared['alpha_base'], best_shared['alpha_inc']],
+        'pair': [best_pair['alpha_base'], best_pair['alpha_inc']],
         'pair_is_shared': best_pair['shared_control'],
     }

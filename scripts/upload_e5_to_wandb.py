@@ -74,14 +74,14 @@ def main(argv=None):
                 f'best_{role}@split{s["split_seed"]}')
 
     for test in results['test']:
-        key = (test['backbone_seed'], test['beta_base'], test['beta_inc'])
-        seed, beta_base, beta_inc = key
+        key = (test['backbone_seed'], test['alpha_base'], test['alpha_inc'])
+        seed, alpha_base, alpha_inc = key
         run = wandb.init(
             **common, job_type='e5-test',
-            name=f'e5-test-seed{seed}-bbase{beta_base}-binc{beta_inc}',
+            name=f'e5-test-seed{seed}-abase{alpha_base}-ainc{alpha_inc}',
             tags=['e5', 'test', f'seed-{seed}', *sorted(roles[key])],
-            config={**results['config'], 'backbone_seed': seed, 'beta_base': beta_base,
-                    'beta_inc': beta_inc, 'selected_as': sorted(roles[key]),
+            config={**results['config'], 'backbone_seed': seed, 'alpha_base': alpha_base,
+                    'alpha_inc': alpha_inc, 'selected_as': sorted(roles[key]),
                     'checkpoint_sha256': backbones[seed]['checkpoint_sha256']},
             reinit=True,
         )

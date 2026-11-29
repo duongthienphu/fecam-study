@@ -27,21 +27,21 @@ def toy(n_classes=6, n=30, d=8, seed=0):
     return x, y
 
 
-def test_beta_one_and_zero_match_boolean_normalization():
+def test_alpha_one_and_zero_match_boolean_normalization():
     x, y = toy()
-    for beta, flag in ((1.0, True), (0.0, False)):
+    for alpha, flag in ((1.0, True), (0.0, False)):
         ref = FeCAM(correlation_normalization=flag)
         ref.update(x, y)
         new = FeCAM()
-        new.update(x, y, corr_norm_beta=beta)
+        new.update(x, y, corr_norm_alpha=alpha)
         assert torch.equal(ref.factors, new.factors)
         assert torch.equal(ref.predict(x), new.predict(x))
 
 
-def test_partial_beta_matches_formula():
+def test_partial_alpha_matches_formula():
     x, y = toy(n_classes=2)
     model = FeCAM(transform='none', normalize_features=False, normalize_prototypes=False,
-                  corr_norm_beta=0.5)
+                  corr_norm_alpha=0.5)
     model.update(x, y)
     z = x[y == 0].double()
     s = torch.cov(z.T)
@@ -50,7 +50,7 @@ def test_partial_beta_matches_formula():
     v1 = s.diagonal().mean()
     v2 = (s.sum() - s.diagonal().sum()) / (d * (d - 1))
     s = s + v1 * eye + v2 * (1 - eye)
-    dm = torch.diag(s.diagonal().pow(-0.25))  # D^(-beta/2), beta = 0.5
+    dm = torch.diag(s.diagonal().pow(-0.25))  # D^(-alpha/2), alpha = 0.5
     r = dm @ s @ dm
     torch.testing.assert_close(model.factors[0] @ model.factors[0].T, (r + r.T) / 2)
 
@@ -58,24 +58,24 @@ def test_partial_beta_matches_formula():
 def test_override_only_affects_classes_in_that_update():
     x, y = toy()
     model = FeCAM()
-    model.update(x[y < 3], y[y < 3], corr_norm_beta=0.0)
-    model.update(x[y >= 3], y[y >= 3], corr_norm_beta=1.0)
-    assert model.corr_norm_beta_used.tolist() == [0, 0, 0, 1, 1, 1]
-    ref0, ref1 = FeCAM(corr_norm_beta=0.0), FeCAM()
+    model.update(x[y < 3], y[y < 3], corr_norm_alpha=0.0)
+    model.update(x[y >= 3], y[y >= 3], corr_norm_alpha=1.0)
+    assert model.corr_norm_alpha_used.tolist() == [0, 0, 0, 1, 1, 1]
+    ref0, ref1 = FeCAM(corr_norm_alpha=0.0), FeCAM()
     ref0.update(x[y < 3], y[y < 3])
     ref1.update(x[y >= 3], y[y >= 3])
     assert torch.equal(model.factors[:3], ref0.factors)
     assert torch.equal(model.factors[3:], ref1.factors)
 
 
-def test_invalid_beta_and_shared_override_are_rejected():
+def test_invalid_alpha_and_shared_override_are_rejected():
     x, y = toy()
     with pytest.raises(ValueError):
-        FeCAM(corr_norm_beta=1.5)
+        FeCAM(corr_norm_alpha=1.5)
     with pytest.raises(ValueError):
-        FeCAM(correlation_normalization=False, corr_norm_beta=0.5)
+        FeCAM(correlation_normalization=False, corr_norm_alpha=0.5)
     with pytest.raises(ValueError):
-        FeCAM(covariance_mode='shared').update(x, y, corr_norm_beta=0.5)
+        FeCAM(covariance_mode='shared').update(x, y, corr_norm_alpha=0.5)
 
 
 def test_split_validation_is_stratified_disjoint_and_deterministic():
@@ -92,7 +92,7 @@ def test_split_validation_is_stratified_disjoint_and_deterministic():
     assert set(rows[val]) != set(rows[val3])
 
 
-def test_run_incremental_reports_groups_and_shared_beta_matches_plain_fecam():
+def test_run_incremental_reports_groups_and_shared_alpha_matches_plain_fecam():
     x, y = toy(n_classes=6, n=40)
     fit, val = split_validation(y.numpy(), np.arange(len(y)), 0.25, seed=0)
     tasks = [[0, 1, 2], [3, 4], [5]]
@@ -111,7 +111,7 @@ def test_run_incremental_reports_groups_and_shared_beta_matches_plain_fecam():
 
 
 def test_select_prefers_shared_on_ties_and_needs_all_pairs():
-    results = [{'beta_base': b, 'beta_inc': i, 'shared_control': b == i,
+    results = [{'alpha_base': b, 'alpha_inc': i, 'shared_control': b == i,
                 'final_acc': 50.0, 'avg_acc': 60.0} for b, i in PAIRS]
     choice = select(results)
     assert choice['shared'] == [1.0, 1.0] and choice['pair'] == [1.0, 1.0]

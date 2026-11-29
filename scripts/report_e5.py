@@ -42,16 +42,16 @@ def validation_rows(results):
             chosen[key] = '+'.join(filter(None, [chosen.get(key), f'best_{role}']))
     rows, groups = [], {}
     for v in results['validation']:
-        key = (v['backbone_seed'], v['split_seed'], v['beta_base'], v['beta_inc'])
-        row = {'backbone_seed': key[0], 'split_seed': key[1], 'beta_base': key[2],
-               'beta_inc': key[3], 'shared_control': v['shared_control'],
+        key = (v['backbone_seed'], v['split_seed'], v['alpha_base'], v['alpha_inc'])
+        row = {'backbone_seed': key[0], 'split_seed': key[1], 'alpha_base': key[2],
+               'alpha_inc': key[3], 'shared_control': v['shared_control'],
                'final_acc': r(v['final_acc']), 'final_base_acc': r(v['final_base_acc']),
                'final_incremental_acc': r(v['final_incremental_acc']),
                'avg_acc': r(v['avg_acc']), 'selected_as': chosen.get(key, '')}
         rows.append(row)
         groups.setdefault((key[0], key[2], key[3]), []).append(row)
     for (seed, bb, bi), members in sorted(groups.items()):
-        mean = {'backbone_seed': seed, 'split_seed': 'mean', 'beta_base': bb, 'beta_inc': bi,
+        mean = {'backbone_seed': seed, 'split_seed': 'mean', 'alpha_base': bb, 'alpha_inc': bi,
                 'shared_control': bb == bi, 'selected_as': ''}
         for metric in ('final_acc', 'final_base_acc', 'final_incremental_acc', 'avg_acc'):
             mean[metric] = r(float(np.mean([m[metric] for m in members])))
@@ -60,7 +60,7 @@ def validation_rows(results):
 
 
 def test_lookup(results):
-    return {(t['backbone_seed'], t['beta_base'], t['beta_inc']): t for t in results['test']}
+    return {(t['backbone_seed'], t['alpha_base'], t['alpha_inc']): t for t in results['test']}
 
 
 def test_rows(results):
@@ -71,7 +71,7 @@ def test_rows(results):
             for session in t['sessions']:
                 rows.append({
                     'backbone_seed': s['backbone_seed'], 'split_seed': s['split_seed'],
-                    'config': f'best_{role}', 'beta_base': s[role][0], 'beta_inc': s[role][1],
+                    'config': f'best_{role}', 'alpha_base': s[role][0], 'alpha_inc': s[role][1],
                     'task': session['task'], 'classes_seen': session['classes_seen'],
                     'acc_base': r(session['base_accuracy']),
                     'acc_incremental': r(session['incremental_accuracy']),
@@ -112,21 +112,21 @@ def plot(results, val_rows, class_rows, path):
     fig, (ax_val, ax_delta) = plt.subplots(1, 2, figsize=(12, 4.6),
                                            gridspec_kw={'width_ratios': [1, 1.7]})
     seed = results['selection'][0]['backbone_seed']
-    means = {(m['beta_base'], m['beta_inc']): m for m in val_rows
+    means = {(m['alpha_base'], m['alpha_inc']): m for m in val_rows
              if m['split_seed'] == 'mean' and m['backbone_seed'] == seed}
-    betas = sorted({b for b, _ in means})
-    grid = np.array([[means[(bb, bi)]['final_acc'] for bi in betas] for bb in betas])
+    alphas = sorted({b for b, _ in means})
+    grid = np.array([[means[(bb, bi)]['final_acc'] for bi in alphas] for bb in alphas])
     image = ax_val.imshow(grid, cmap='Blues', vmin=grid.min() - (np.ptp(grid) or 1) * 0.3)
-    for i, bb in enumerate(betas):
-        for j, bi in enumerate(betas):
+    for i, bb in enumerate(alphas):
+        for j, bi in enumerate(alphas):
             light = image.norm(grid[i, j]) > 0.6
             ax_val.text(j, i, f'{grid[i, j]:.2f}' + ('\n(chung)' if bb == bi else ''),
                         ha='center', va='center', fontsize=9,
                         color='#ffffff' if light else INK)
-    ax_val.set_xticks(range(len(betas)), [str(b) for b in betas])
-    ax_val.set_yticks(range(len(betas)), [str(b) for b in betas])
-    ax_val.set_xlabel('β incremental')
-    ax_val.set_ylabel('β base')
+    ax_val.set_xticks(range(len(alphas)), [str(b) for b in alphas])
+    ax_val.set_yticks(range(len(alphas)), [str(b) for b in alphas])
+    ax_val.set_xlabel('α incremental')
+    ax_val.set_ylabel('α base')
     ax_val.set_title(f'(a) Validation Final Acc (%), trung bình {len(results["selection"])} lần chia',
                      loc='left', fontsize=10)
     for spine in ax_val.spines.values():

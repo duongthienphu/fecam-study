@@ -33,7 +33,7 @@ classifier:
   shrinkage_gamma2: 1.0
   correlation_normalization: true
 e5:
-  # beta in R = D^(-beta/2) S D^(-beta/2); 0 = shrunk covariance, 1 = Eq. (7).
-  betas: [0.0, 0.5, 1.0]
+  # alpha in R = D^(-alpha/2) S D^(-alpha/2); 0 = shrunk covariance, 1 = Eq. (7).
+  alphas: [0.0, 0.5, 1.0]
   val_fraction: 0.1
   val_split_seeds: [1, 2, 3]

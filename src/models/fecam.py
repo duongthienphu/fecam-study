@@ -10,9 +10,9 @@ Choices made explicit for this first implementation:
 * L2-normalize prototypes after Tukey transform. For queries, normalize before
   Tukey transform and again before distance scoring, matching the authors' code.
 * Eq. (8) shrinkage precedes Eq. (7) correlation normalization.
-* Partial normalization (E5): R_beta = D^(-beta/2) S D^(-beta/2), D = diag(S),
-  S the shrunk covariance. beta=0 keeps S; beta=1 is Eq. (7). classwise mode
-  may override beta per update() call (e.g. base task vs incremental tasks).
+* Partial normalization (E5): R_alpha = D^(-alpha/2) S D^(-alpha/2), D = diag(S),
+  S the shrunk covariance. alpha=0 keeps S; alpha=1 is Eq. (7). classwise mode
+  may override alpha per update() call (e.g. base task vs incremental tasks).
 * Eq. (10) distance-only score: no Gaussian log-determinant or prior term.
 * Cholesky factors replace explicit inverses. Optional jitter is recorded.
 * covariance_mode="classwise" keeps one FeCAM covariance per class.
@@ -53,7 +53,7 @@ class _Config:
     gamma2: float
     correlation_normalization: bool
     jitter_schedule: tuple[float, ...]
-    corr_norm_beta: float
+    corr_norm_alpha: float
 
 
 class FeCAM:
@@ -78,7 +78,7 @@ class FeCAM:
         correlation_normalization: bool = True,
         jitter_schedule: Sequence[float] = (0.0, 1e-8, 1e-6, 1e-4, 1e-2),
         device: str | torch.device = "cpu",
-        corr_norm_beta: float | None = None,
+        corr_norm_alpha: float | None = None,
     ) -> None:
         if mode not in ("full", "identity"):
             raise ValueError("mode must be 'full' or 'identity'.")
@@ -100,15 +100,15 @@ class FeCAM:
                 or any(not math.isfinite(v) or v < 0 for v in schedule)
                 or any(a >= b for a, b in zip(schedule, schedule[1:]))):
             raise ValueError("jitter_schedule must start at 0 and strictly increase.")
-        if corr_norm_beta is None:
-            corr_norm_beta = 1.0 if correlation_normalization else 0.0
-        elif not correlation_normalization and corr_norm_beta != 0:
-            raise ValueError("correlation_normalization=False conflicts with corr_norm_beta != 0.")
-        corr_norm_beta = _check_beta(corr_norm_beta)
+        if corr_norm_alpha is None:
+            corr_norm_alpha = 1.0 if correlation_normalization else 0.0
+        elif not correlation_normalization and corr_norm_alpha != 0:
+            raise ValueError("correlation_normalization=False conflicts with corr_norm_alpha != 0.")
+        corr_norm_alpha = _check_alpha(corr_norm_alpha)
         self._config = _Config(
             mode, covariance_mode, transform, bool(normalize_features),
             bool(normalize_prototypes), gamma1, gamma2,
-            corr_norm_beta > 0, schedule, corr_norm_beta,
+            corr_norm_alpha > 0, schedule, corr_norm_alpha,
         )
         self._device = torch.device(device)
         self._d: int | None = None
@@ -118,7 +118,7 @@ class FeCAM:
         self.score_prototypes = self.raw_prototypes.clone()
         self.factors = torch.empty((0, 0, 0), dtype=torch.float64, device=self._device)
         self.jitter_used = torch.empty(0, dtype=torch.float64, device=self._device)
-        self.corr_norm_beta_used = torch.empty(0, dtype=torch.float64, device=self._device)
+        self.corr_norm_alpha_used = torch.empty(0, dtype=torch.float64, device=self._device)
         self._shared_covariance = torch.empty((0, 0), dtype=torch.float64, device=self._device)
 
     @property
@@ -163,8 +163,8 @@ class FeCAM:
         return h.sqrt() if self._config.transform == "sqrt" else h
 
     def _build_factor(self, covariance: Tensor, class_id: int,
-                      beta: float) -> tuple[Tensor, float]:
-        """Shrink, (partially) correlation-normalize with level beta, then factor."""
+                      alpha: float) -> tuple[Tensor, float]:
+        """Shrink, (partially) correlation-normalize with level alpha, then factor."""
         d = covariance.shape[0]
         covariance = (covariance + covariance.T) / 2
         eye = torch.eye(d, dtype=covariance.dtype, device=covariance.device)
@@ -180,9 +180,9 @@ class FeCAM:
                 f"Class {class_id}: invalid shrunk covariance (nonfinite or nonpositive diagonal). "
                 "Check constant features, sample counts and shrinkage parameters."
             )
-        if beta > 0:
+        if alpha > 0:
             std = shrunk.diagonal().sqrt()
-            scale = std if beta == 1.0 else std.pow(beta)  # D^(beta/2)
+            scale = std if alpha == 1.0 else std.pow(alpha)  # D^(alpha/2)
             shrunk = shrunk / torch.outer(scale, scale)
             shrunk = (shrunk + shrunk.T) / 2
             if not torch.isfinite(shrunk).all().item():
@@ -198,10 +198,10 @@ class FeCAM:
 
     @torch.no_grad()
     def update(self, features: Tensor, labels: Tensor, *,
-               corr_norm_beta: float | None = None) -> None:
+               corr_norm_alpha: float | None = None) -> None:
         """Add complete new classes; preserve old statistics on success or failure.
 
-        corr_norm_beta overrides the configured normalization level for the
+        corr_norm_alpha overrides the configured normalization level for the
         classes in this call only (classwise mode only).
 
         Each class must have >= 2 training samples. Repeated class IDs are rejected.
@@ -210,12 +210,12 @@ class FeCAM:
         Identity mode skips covariance/shrinkage/correlation-normalization/
         factorization: factors stays empty and jitter_used records zero per class.
         """
-        if corr_norm_beta is None:
-            beta = self._config.corr_norm_beta
+        if corr_norm_alpha is None:
+            alpha = self._config.corr_norm_alpha
         elif self.covariance_mode != "classwise":
-            raise ValueError("Per-update corr_norm_beta requires covariance_mode='classwise'.")
+            raise ValueError("Per-update corr_norm_alpha requires covariance_mode='classwise'.")
         else:
-            beta = _check_beta(corr_norm_beta)
+            alpha = _check_alpha(corr_norm_alpha)
         h = self._features(features, allow_empty=False)
         if not isinstance(labels, Tensor) or labels.dtype != torch.int64:
             raise TypeError("labels must be a torch.int64 tensor of global class IDs.")
@@ -241,7 +241,7 @@ class FeCAM:
                 covariance = centered.T @ centered / (n - 1)
                 covariances.append(covariance)
                 if self.covariance_mode == "classwise":
-                    factor, jitter = self._build_factor(covariance, class_id, beta)
+                    factor, jitter = self._build_factor(covariance, class_id, alpha)
                     factors.append(factor)
             score_mu = self._transform(mu)
             if self._config.normalize_prototypes:
@@ -271,7 +271,7 @@ class FeCAM:
                 ) / (old_classes + new_classes)
             else:
                 shared_covariance = current_covariance
-            shared_factor, shared_jitter = self._build_factor(shared_covariance, -1, beta)
+            shared_factor, shared_jitter = self._build_factor(shared_covariance, -1, alpha)
             factor_state = shared_factor.unsqueeze(0)
             jitter_state = torch.tensor([shared_jitter], dtype=torch.float64, device=self._device)
         elif self.covariance_mode == "classwise":
@@ -289,7 +289,7 @@ class FeCAM:
                 torch.tensor(jitters, dtype=torch.float64, device=self._device),
             )
 
-        betas = torch.full((len(new_ids),), beta if self.covariance_mode != "none" else 0.0,
+        alphas = torch.full((len(new_ids),), alpha if self.covariance_mode != "none" else 0.0,
                            dtype=torch.float64, device=self._device)
         state = (
             append(self.class_ids, new_ids),
@@ -298,10 +298,10 @@ class FeCAM:
             factor_state,
             append(self.counts, torch.tensor(counts, dtype=torch.int64, device=self._device)),
             jitter_state,
-            append(self.corr_norm_beta_used, betas),
+            append(self.corr_norm_alpha_used, alphas),
         )
         (self.class_ids, self.raw_prototypes, self.score_prototypes,
-         self.factors, self.counts, self.jitter_used, self.corr_norm_beta_used) = state
+         self.factors, self.counts, self.jitter_used, self.corr_norm_alpha_used) = state
         self._shared_covariance = shared_covariance
         self._d = h.shape[1]
 
@@ -350,11 +350,11 @@ class FeCAM:
         return self.class_ids[distances.argmin(dim=1)]
 
 
-def _check_beta(beta: float) -> float:
-    beta = float(beta)
-    if not math.isfinite(beta) or not 0.0 <= beta <= 1.0:
-        raise ValueError("corr_norm_beta must be in [0, 1].")
-    return beta
+def _check_alpha(alpha: float) -> float:
+    alpha = float(alpha)
+    if not math.isfinite(alpha) or not 0.0 <= alpha <= 1.0:
+        raise ValueError("corr_norm_alpha must be in [0, 1].")
+    return alpha
 
 
 def _toy_example() -> None:
