@@ -1,0 +1,39 @@
+experiment: e5-split-covariance-norm
+protocol: cifar100-b50-i10-paper-wd-v2
+require_checkpoint: true
+seed: 1
+dataset:
+  name: uoft-cs/cifar100
+  revision: aadb3af77e9048adbea6b47c21a81e47dd092ae5
+  root: data
+split:
+  total_classes: 100
+  initial_classes: 50
+  increment: 10
+  class_order_seed: 1993
+backbone: resnet18-cifar-cosine
+training:
+  epochs: 200
+  lr: 0.1
+  momentum: 0.9
+  weight_decay: 0.0001
+loader:
+  batch_size: 128
+  num_workers: 0
+  train_samples_per_class: null
+  test_samples_per_class: null
+classifier:
+  name: fecam
+  covariance_mode: classwise
+  full_covariance: true
+  tukey_beta: 0.5
+  normalize_features: true
+  normalize_prototypes: true
+  shrinkage_gamma1: 1.0
+  shrinkage_gamma2: 1.0
+  correlation_normalization: true
+e5:
+  # beta in R = D^(-beta/2) S D^(-beta/2); 0 = shrunk covariance, 1 = Eq. (7).
+  betas: [0.0, 0.5, 1.0]
+  val_fraction: 0.1
+  val_split_seeds: [1, 2, 3]
