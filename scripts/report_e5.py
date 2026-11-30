@@ -15,8 +15,10 @@ Outputs (in --output-dir, default <results dir>/report):
   e5_test_long.csv       all 9 pairs x seeds x tasks with Acc_base,
                          Acc_incremental and Acc on all seen classes.
   e5_test_per_class.csv  per-class accuracy at the last task and delta vs E1.
-  e5_figure.png          per-class change vs E1 at the last task, grouped by the
-                         task a class was introduced in (task 0 = base).
+  e5_figure_seed{S}.png  one figure per seed: per-class change vs E1 at the last
+                         task, grouped by the task a class was introduced in
+                         (task 0 = base); dots are classes.
+  e5_figure.png          the same averaged over the seeds; dots are seeds.
 """
 
 import argparse
@@ -126,14 +128,16 @@ def per_class_rows(results):
     return rows
 
 
-def plot(results, class_rows, path):
+def plot(results, class_rows, path, seed=None):
+    """seed=None: mean over seeds (dots = seeds); else that seed (dots = classes)."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
 
     plt.rcParams.update({'font.size': 10, 'text.color': INK, 'axes.labelcolor': INK2,
                          'xtick.color': INK2, 'ytick.color': INK2, 'axes.edgecolor': AXIS})
-    _, seeds = lookup(results)
+    _, all_seeds = lookup(results)
+    seeds = all_seeds if seed is None else [seed]
     n_tasks = len(results['tasks'])
     deltas = {}
     for row in class_rows:
@@ -150,11 +154,21 @@ def plot(results, class_rows, path):
             x = np.arange(n_tasks) + (k - 0.5) * (width + 0.04)
             mean = values.mean(axis=0)
             ax.bar(x, mean, width=width, color=SERIES[a], label=f'α = {a:g}', zorder=2)
-            for seed_values in values:
-                ax.scatter(x, seed_values, s=12, color=INK, linewidths=0, alpha=0.6, zorder=3)
+            if seed is None:
+                for seed_values in values:
+                    ax.scatter(x, seed_values, s=12, color=INK, linewidths=0, alpha=0.6,
+                               zorder=3)
+            else:
+                jitter = np.random.RandomState(0)
+                for t in range(n_tasks):
+                    points = deltas[(view, a, seed, t)]
+                    ax.scatter(x[t] + jitter.uniform(-0.35, 0.35, len(points)) * width, points,
+                               s=8, color=INK, linewidths=0, alpha=0.3, zorder=3)
             for xi, m in zip(x, mean):
                 ax.annotate(f'{m:+.1f}', (xi, m), xytext=(0, 5 if m >= 0 else -13),
-                            textcoords='offset points', ha='center', fontsize=8, color=INK)
+                            textcoords='offset points', ha='center', fontsize=8, color=INK,
+                            zorder=4, bbox={'facecolor': '#ffffff', 'edgecolor': 'none',
+                                            'alpha': 0.85, 'pad': 1})
         ax.axhline(0, color=INK2, linewidth=1, zorder=1)
         ax.set_title(VIEW_TITLES[view], loc='left', fontsize=10)
         ax.set_ylabel('Δ so với E1 (điểm %)')
@@ -166,7 +180,9 @@ def plot(results, class_rows, path):
     axes[-1].set_xticks(range(n_tasks),
                         ['Base\n(task 0)'] + [f'Inc\ntask {t}' for t in range(1, n_tasks)])
     fig.suptitle('E5 — nhóm lớp được lợi (>0) / bị giảm (<0) so với E1 (α = 1) ở task cuối\n'
-                 f'cột = trung bình các seed {", ".join(map(str, seeds))}; chấm = từng seed',
+                 + (f'cột = trung bình các seed {", ".join(map(str, seeds))}; chấm = từng seed'
+                    if seed is None else
+                    f'backbone seed {seed}: cột = trung bình nhóm lớp; chấm = từng lớp'),
                  x=0.01, ha='left', fontsize=11, color=INK)
     fig.tight_layout()
     fig.savefig(path, dpi=160, facecolor='#ffffff')
@@ -191,6 +207,8 @@ def main(argv=None):
     write_csv(out / 'e5_test_long.csv', long_rows(results))
     write_csv(out / 'e5_test_per_class.csv', classes)
     plot(results, classes, out / 'e5_figure.png')
+    for seed in lookup(results)[1]:
+        plot(results, classes, out / f'e5_figure_seed{seed}.png', seed=seed)
     print(f'Wrote E5 report to {out}')
 
 
