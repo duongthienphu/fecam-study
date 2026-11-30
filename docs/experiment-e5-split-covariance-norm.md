@@ -28,7 +28,9 @@ tách tập validation.
 **Mốc so sánh.** α = (1, 1) là cấu hình E1 classwise. E1 chỉ có seed 1; với seed
 2 và 3 đó là cấu hình E3 classwise (config E1, đổi training seed). Nếu truyền
 `--e1-summaries`, cấu hình α = (1, 1) phải tái tạo accuracy từng session của
-summary chạy trên cùng checkpoint (sai số ≤ 0,1 điểm %).
+summary chạy trên cùng checkpoint (sai số ≤ 0,1 điểm %). Nếu lệch, run vẫn hoàn
+tất nhưng in cảnh báo và ghi `passed: false` trong `results.json`; cần tìm
+nguyên nhân trước khi so số E5 với bảng E1/E3 cũ.
 
 **Hai cách đọc bảng**, đều tính Δ so với α = (1, 1):
 - α chung: (0, 0) và (0,5; 0,5);
