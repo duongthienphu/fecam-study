@@ -15,51 +15,49 @@ Mức chuẩn hóa α áp lên covariance sau shrinkage S (Eq. 8):
 R_α = D^(−α/2) · S · D^(−α/2), D = diag(S)
 
 α = 0 giữ nguyên S; α = 1 đúng Eq. (7). Thử α ∈ {0; 0,5; 1} cho lớp base và lớp
-incremental → 9 cặp (α_base, α_inc). Ba cặp bằng nhau là đối chứng dùng chung.
+incremental → 9 cặp (α_base, α_inc).
 
-Giữ cố định trong mọi cấu hình: checkpoint backbone **seed 1** (class order 1993),
-FeCAM classwise, Tukey β = 0,5, shrinkage γ1 = γ2 = 1, L2 như E1 (chuẩn hóa query
-trước và sau Tukey, chuẩn hóa prototype).
+Giữ cố định trong mọi cấu hình: cùng checkpoint trong mỗi seed, class order
+1993, FeCAM classwise, Tukey β = 0,5, shrinkage γ1 = γ2 = 1, L2 như E1 (chuẩn hóa
+query trước và sau Tukey, chuẩn hóa prototype).
 
-**Validation.** Giữ lại 10% ảnh train mỗi lớp (50 ảnh/lớp, chia stratified theo
-chỉ số hàng CIFAR gốc). Prototype/covariance fit trên 90% còn lại. Lặp với 3 seed
-chia validation (1, 2, 3); đây là "seed" trong bảng test.
+**Đánh giá.** Với mỗi backbone seed 1, 2, 3: fit trên toàn bộ ảnh train, đo trên
+tập test CIFAR-100 ở mọi task T0–T5 (50 → 100 lớp đã thấy) cho cả 9 cặp. Không
+tách tập validation.
 
-**Chọn cấu hình** (cho từng seed chia, chỉ dựa trên validation):
-- mức chung tốt nhất: trong 3 cặp bằng nhau;
-- cặp riêng tốt nhất: trong cả 9 cặp;
-- tiêu chí: Final Acc (100 lớp) trên validation; hòa → Avg Acc → ưu tiên mức
-  chung → α gần 1 (gần paper).
+**Mốc so sánh.** α = (1, 1) là cấu hình E1 classwise. E1 chỉ có seed 1; với seed
+2 và 3 đó là cấu hình E3 classwise (config E1, đổi training seed). Nếu truyền
+`--e1-summaries`, cấu hình α = (1, 1) phải tái tạo accuracy từng session của
+summary chạy trên cùng checkpoint (sai số ≤ 0,1 điểm %).
 
-`selection.json` được ghi trước khi đánh giá test; test chỉ chạy cho các cấu
-hình đã chọn, fit lại trên 100% ảnh train.
+**Hai cách đọc bảng**, đều tính Δ so với α = (1, 1):
+- α chung: (0, 0) và (0,5; 0,5);
+- chỉ đổi lớp incremental: (1, 0) và (1; 0,5). Ở T0 chỉ có lớp base nên hai cấu
+  hình này trùng E1 theo cách xây dựng; khác biệt chỉ có thể xuất hiện từ T1.
 
-**Kiểm tra hồi quy.** Nếu truyền `--e1-summaries`, cấu hình α = (1, 1) fit trên
-100% train phải tái tạo accuracy từng session của E1 classwise seed 1 (sai số
-≤ 0,1 điểm %), xác nhận pipeline dùng feature cache giống `run_experiment.py`.
+Bốn cặp còn lại vẫn nằm trong `e5_test_long.csv`.
 
 ## Hạn chế cần nêu khi báo cáo
 
-- **Validation lớp base lạc quan.** Backbone đã thấy toàn bộ ảnh train lớp base,
-  kể cả 10% giữ lại, nên accuracy validation của lớp base cao hơn thực tế; α_base
-  được chọn có thể lệch. Lớp incremental không bị ảnh hưởng.
+- **So sánh trực tiếp trên test.** Không có tập validation riêng, nên nếu chọn α
+  tốt nhất từ bảng này thì con số đó lạc quan. Bảng nên được đọc như phân tích độ
+  nhạy theo α.
 - **Thang khoảng cách.** Với α < 1, khoảng cách Mahalanobis giữ thang phương sai
-  feature; khi α_base ≠ α_inc, hai nhóm có thang khoảng cách khác nhau và argmin
-  nghiêng về một nhóm. Lợi/thiệt quan sát được gồm cả hiệu ứng thang này, không
-  chỉ "chất lượng covariance". Cột Acc_base/Acc_incremental cho thấy sự dịch chuyển đó.
-- Một checkpoint: test cho một cặp α là tất định; các dòng test giữa các seed chia
-  chỉ khác nhau khi lựa chọn khác nhau. Dòng giống nhau nghĩa là lựa chọn ổn định.
+  feature; khi α_base ≠ α_inc, hai nhóm có thang khoảng cách khác nhau, argmin có
+  thể gần như chỉ chọn một nhóm. Lợi/thiệt quan sát được gồm cả hiệu ứng thang
+  này, không chỉ "chất lượng covariance". Cần xem cột Acc_base/Acc_incremental.
+- Ba seed chỉ đổi training seed của backbone; class order không đổi.
 
 ## Chạy
 
 Trên Kaggle: mở `notebooks/kaggle_e5_split_covariance_norm.ipynb`, bật GPU và
-Internet, gắn Dataset backbone 3 seed (chứa `backbone-seed1/base.pt`), tùy chọn
-gắn kết quả E1 seed 1, thêm Secret `WANDB_API_KEY`, rồi Run All.
+Internet, gắn Dataset backbone 3 seed (`backbone-seed1..3/base.pt`), tùy chọn gắn
+kết quả E1/E3, thêm Secret `WANDB_API_KEY`, rồi Run All.
 
 Cục bộ:
 
 ```powershell
-python scripts/run_e5.py --checkpoints path/to/backbone-seed1/base.pt `
+python scripts/run_e5.py --checkpoints path/to/backbone-seed1/base.pt path/to/backbone-seed2/base.pt path/to/backbone-seed3/base.pt `
   --e1-summaries outputs/e1/seed1/fecam_classwise/summary.json `
   --output-dir outputs/e5 --device cuda:0
 python scripts/report_e5.py outputs/e5/results.json
@@ -70,16 +68,16 @@ python scripts/upload_e5_to_wandb.py outputs/e5/results.json
 
 | File | Nội dung |
 |---|---|
-| `outputs/e5/selection.json` | Lựa chọn trên validation, ghi trước khi chạm test |
-| `outputs/e5/results.json` | Toàn bộ kết quả validation (27 lần chạy) và test |
-| `report/e5_validation.csv` | 9 cặp × 3 seed chia + dòng `mean`; `shared_control` đánh dấu 3 cặp đối chứng; `selected_as` đánh dấu lựa chọn |
-| `report/e5_test.csv` | Mức chung tốt nhất vs cặp riêng tốt nhất theo seed chia và theo task: `acc_base`, `acc_incremental`, `acc_seen` (= Final Acc ở task 5) |
-| `report/e5_test_per_class.csv` | Accuracy từng lớp ở task cuối cho hai cấu hình và Δ |
-| `report/e5_figure.png` | (a) heatmap Final Acc validation của 9 cặp; (b) Δ accuracy test (cặp riêng − mức chung) theo nhóm lớp (base, task 1…5) |
+| `outputs/e5/results.json` | 9 cặp × 3 seed, mọi task |
+| `report/e5_table_seed1.csv`, `seed2`, `seed3` | Mỗi seed một bảng: T0–T5 và Avg của accuracy trên lớp đã thấy, kèm Δ so với E1 |
+| `report/e5_table_mean.csv` | Bảng trung bình 3 seed |
+| `report/e5_test_long.csv` | Đủ 9 cặp: `acc_base`, `acc_incremental`, `acc_seen` theo seed và task |
+| `report/e5_test_per_class.csv` | Accuracy từng lớp ở task cuối và Δ so với E1 |
+| `report/e5_figure.png` | Δ so với E1 ở task cuối theo nhóm lớp (base, task 1…5), hai cách đọc; chấm là từng seed |
 
 ## W&B
 
 `upload_e5_to_wandb.py` đưa lên project `fecam-study` (entity
 `duongthienphu-university-of-science-vnuhcm`), group `e5-split-covariance-norm`:
-một run cho mỗi cấu hình test đã chọn (log accuracy theo task) và một run
-`e5-summary` chứa 3 bảng, hình và artifact kết quả.
+một run cho mỗi (seed, cặp α), tổng 27 run, log accuracy theo task; và một run
+`e5-summary` chứa các bảng, hình và artifact kết quả.

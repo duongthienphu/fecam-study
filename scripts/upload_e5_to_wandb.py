@@ -1,10 +1,10 @@
 """Upload E5 results to Weights & Biases.
 
 Creates, in one W&B group (default "e5-split-covariance-norm"):
-  * one run per test configuration actually selected (best shared level, best
-    pair), logging Acc_base / Acc_incremental / Acc_seen at every task;
-  * one "e5-summary" run with the validation, test and per-class tables, the
-    figure, and an artifact holding results.json, selection.json and the CSVs.
+  * one run per (backbone seed, alpha pair), 9 per seed, logging Acc_base /
+    Acc_incremental / Acc_seen at every task;
+  * one "e5-summary" run with one table per seed, the mean table, the long and
+    per-class tables, the figure, and an artifact with results.json and CSVs.
 
 Auth: WANDB_API_KEY from the environment or the ignored local .env file
 (Kaggle: a Secret named WANDB_API_KEY). Use --mode offline to test without a key.
@@ -56,8 +56,10 @@ def main(argv=None):
     if results.get('status') != 'completed':
         raise ValueError('E5 results are incomplete')
     report_dir = Path(args.report_dir) if args.report_dir else results_path.parent / 'report'
-    files = {name: report_dir / name for name in
-             ('e5_validation.csv', 'e5_test.csv', 'e5_test_per_class.csv', 'e5_figure.png')}
+    seeds = sorted(b['backbone_seed'] for b in results['backbones'])
+    names = [f'e5_table_seed{seed}.csv' for seed in seeds]
+    names += ['e5_table_mean.csv', 'e5_test_long.csv', 'e5_test_per_class.csv', 'e5_figure.png']
+    files = {name: report_dir / name for name in names}
     missing = [str(path) for path in files.values() if not path.is_file()]
     if missing:
         raise FileNotFoundError(f'Run scripts/report_e5.py first; missing {missing}')
@@ -67,21 +69,20 @@ def main(argv=None):
 
     common = dict(project=args.project, entity=args.entity, group=args.group, mode=args.mode)
     backbones = {b['backbone_seed']: b for b in results['backbones']}
-    roles = {}
-    for s in results['selection']:
-        for role in ('shared', 'pair'):
-            roles.setdefault((s['backbone_seed'], *s[role]), set()).add(
-                f'best_{role}@split{s["split_seed"]}')
 
     for test in results['test']:
-        key = (test['backbone_seed'], test['alpha_base'], test['alpha_inc'])
-        seed, alpha_base, alpha_inc = key
+        seed, alpha_base, alpha_inc = (test['backbone_seed'], test['alpha_base'],
+                                       test['alpha_inc'])
+        tags = ['e5', 'test', f'seed-{seed}']
+        if alpha_base == alpha_inc:
+            tags.append('shared-alpha')
+        if alpha_base == alpha_inc == 1.0:
+            tags.append('e1-setting')
         run = wandb.init(
             **common, job_type='e5-test',
-            name=f'e5-test-seed{seed}-abase{alpha_base}-ainc{alpha_inc}',
-            tags=['e5', 'test', f'seed-{seed}', *sorted(roles[key])],
-            config={**results['config'], 'backbone_seed': seed, 'alpha_base': alpha_base,
-                    'alpha_inc': alpha_inc, 'selected_as': sorted(roles[key]),
+            name=f'e5-test-seed{seed}-abase{alpha_base}-ainc{alpha_inc}', tags=tags,
+            config={**results['config'], 'seed': seed, 'backbone_seed': seed,
+                    'alpha_base': alpha_base, 'alpha_inc': alpha_inc,
                     'checkpoint_sha256': backbones[seed]['checkpoint_sha256']},
             reinit=True,
         )
@@ -102,18 +103,13 @@ def main(argv=None):
                      tags=['e5', 'summary'], config=results['config'], reinit=True)
     try:
         run.log({
-            'validation_table': to_table(wandb, read_csv(files['e5_validation.csv'])),
-            'test_table': to_table(wandb, read_csv(files['e5_test.csv'])),
-            'test_per_class_table': to_table(wandb, read_csv(files['e5_test_per_class.csv'])),
+            **{path.stem: to_table(wandb, read_csv(path))
+               for name, path in files.items() if name.endswith('.csv')},
             'figure': wandb.Image(str(files['e5_figure.png'])),
         })
-        run.summary.update({'selection': results['selection'],
-                            'regression_check': [b['regression_check'] for b in results['backbones']]})
+        run.summary.update({'regression_check': [b['regression_check'] for b in results['backbones']]})
         artifact = wandb.Artifact('e5-split-covariance-norm', type='results')
         artifact.add_file(str(results_path))
-        selection = results_path.parent / 'selection.json'
-        if selection.is_file():
-            artifact.add_file(str(selection))
         for path in files.values():
             artifact.add_file(str(path))
         run.log_artifact(artifact)

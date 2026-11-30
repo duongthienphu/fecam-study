@@ -1,15 +1,14 @@
-"""E5: choose covariance-normalization levels for base/incremental classes.
+"""E5: covariance-normalization level alpha for base and incremental classes.
 
-For each supplied checkpoint (default: training seed 1):
+For each supplied backbone checkpoint (training seeds 1, 2, 3):
   1. Extract frozen-backbone features once (train without augmentation, test).
-  2. Optional sanity check: alpha=(1, 1) on full train must reproduce the E1
-     classwise summary for that checkpoint (same pipeline, cached features).
-  3. For each validation split seed: hold out val_fraction of train images per
-     class, fit on the rest, score the 9 (alpha_base, alpha_inc) pairs on val and
-     select the best shared level and best pair. selection.json is written
-     before any test evaluation of the selected configs.
-  4. Refit the selected configs on 100% of train and evaluate on test.
-Checkpoint, shrinkage and L2 settings are identical across all configs.
+  2. Fit on the full train features and evaluate all 9 (alpha_base, alpha_inc)
+     pairs on the CIFAR-100 test set at every task. alpha=(1, 1) is the E1
+     classwise setting (E3 for training seeds 2 and 3).
+  3. Sanity check: alpha=(1, 1) must reproduce any supplied E1/E3 classwise
+     summary that used the same checkpoint.
+Checkpoint, shrinkage and L2 settings are identical across all 9 pairs.
+alpha is compared on test, so results are descriptive, not a tuned selection.
 """
 
 import argparse
@@ -27,7 +26,7 @@ from run_experiment import (ROOT, checkpoint_sha256, load_config, make_loader, p
                             validate_checkpoint, write_json)
 from src.data.datasets import load_cifar100
 from src.data.task_split import TaskSplit
-from src.engine.e5 import ALPHAS, PAIRS, run_incremental, select, split_validation
+from src.engine.e5 import ALPHAS, PAIRS, run_incremental
 from src.engine.extract_features import extract_features
 from src.engine.train_base import load_checkpoint
 
@@ -78,14 +77,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default='configs/experiments/e5_split_covariance_norm.yaml')
     parser.add_argument('--checkpoints', nargs='+', required=True,
-                        help='base.pt files; the training seed is read from each checkpoint')
+                        help='base.pt files, one per training seed (read from each checkpoint)')
     parser.add_argument('--e1-summaries', nargs='*', default=[],
-                        help='Optional E1/E3 classwise summary.json per checkpoint, same order')
+                        help='Optional E1/E3 classwise summary.json files in any order; '
+                             'matched by checkpoint hash')
     parser.add_argument('--output-dir', default='outputs/e5')
     parser.add_argument('--device', default='cuda:0' if torch.cuda.is_available() else 'cpu')
     args = parser.parse_args(argv)
-    if args.e1_summaries and len(args.e1_summaries) != len(args.checkpoints):
-        parser.error('--e1-summaries needs one summary per checkpoint')
 
     base_config = load_config(ROOT / args.config)
     e5_cfg = base_config['e5']
@@ -94,10 +92,15 @@ def main(argv=None):
     output = Path(args.output_dir)
     output = output if output.is_absolute() else ROOT / output
     output.mkdir(parents=True, exist_ok=True)
-    for name in ('selection.json', 'results.json'):
-        if (output / name).exists():
-            raise FileExistsError(f'{output / name} exists; use a new --output-dir '
-                                  '(cached features in <dir>/features can be copied over)')
+    if (output / 'results.json').exists():
+        raise FileExistsError(f'{output / "results.json"} exists; use a new --output-dir '
+                              '(cached features in <dir>/features can be copied over)')
+    summaries = {}
+    for path in args.e1_summaries:
+        summary = json.loads(Path(path).read_text(encoding='utf-8'))
+        if summary['evaluation']['classifier'].get('covariance_mode') != 'classwise':
+            raise ValueError(f'{path} is not a classwise FeCAM summary')
+        summaries[summary['checkpoint_sha256']] = path
 
     split = TaskSplit(**base_config['split'])
     data_root = Path(base_config['dataset']['root'])
@@ -112,69 +115,42 @@ def main(argv=None):
         'class_names': data['test'].features['fine_label'].names,
         'provenance': provenance(), 'backbones': [],
     }
-    features = {}
-    for index, checkpoint in enumerate(args.checkpoints):
+    tests = []
+    for checkpoint in args.checkpoints:
         checkpoint = Path(checkpoint).resolve()
         _, metadata = load_checkpoint(checkpoint, 'cpu')
         seed = metadata['config']['seed']
+        if any(b['backbone_seed'] == seed for b in report['backbones']):
+            raise ValueError(f'Two checkpoints have training seed {seed}')
         config = dict(base_config, seed=seed)
         validate_checkpoint(metadata, config, split)
         feats = extract_all(data, split, config, checkpoint, args.device,
                             output / 'features' / f'seed{seed}.pt')
-        features[seed] = feats
+        sha = feats['checkpoint_sha256']
+        x, y, _ = feats['train']
+        tx, ty, _ = feats['test']
+        by_pair = {}
+        for alpha_base, alpha_inc in PAIRS:
+            start = perf_counter()
+            result = run_incremental(classifier_cfg, split.tasks, x, y, tx, ty,
+                                     alpha_base, alpha_inc)
+            result['backbone_seed'] = seed
+            by_pair[(alpha_base, alpha_inc)] = result
+            print(f'[test] seed{seed} alpha=({alpha_base},{alpha_inc}) '
+                  f'avg={result["avg_acc"]:.2f} final={result["final_acc"]:.2f} '
+                  f'base={result["final_base_acc"]:.2f} '
+                  f'inc={result["final_incremental_acc"]:.2f} ({perf_counter() - start:.0f}s)',
+                  flush=True)
         entry = {'backbone_seed': seed, 'checkpoint': str(checkpoint),
-                 'checkpoint_sha256': feats['checkpoint_sha256'], 'regression_check': None}
-        if args.e1_summaries:
-            x, y, _ = feats['train']
-            tx, ty, _ = feats['test']
-            sanity = run_incremental(classifier_cfg, split.tasks, x, y, tx, ty, 1.0, 1.0)
-            entry['regression_check'] = regression_check(
-                sanity, args.e1_summaries[index], feats['checkpoint_sha256'])
+                 'checkpoint_sha256': sha, 'regression_check': None}
+        if sha in summaries:
+            entry['regression_check'] = regression_check(by_pair[(1.0, 1.0)], summaries[sha], sha)
+        else:
+            print(f'No E1/E3 summary for seed {seed}: regression check skipped', flush=True)
         report['backbones'].append(entry)
-
-    # Validation and selection (no test data is touched here).
-    validation, selections = [], []
-    for seed, feats in features.items():
-        x, y, rows = feats['train']
-        for split_seed in e5_cfg['val_split_seeds']:
-            fit, val = split_validation(y.numpy(), rows.numpy(), e5_cfg['val_fraction'], split_seed)
-            fit, val = torch.from_numpy(fit), torch.from_numpy(val)
-            results = []
-            for alpha_base, alpha_inc in PAIRS:
-                start = perf_counter()
-                result = run_incremental(classifier_cfg, split.tasks, x[fit], y[fit],
-                                         x[val], y[val], alpha_base, alpha_inc)
-                result.update(backbone_seed=seed, split_seed=split_seed, stage='validation')
-                results.append(result)
-                print(f'[val] seed{seed} split{split_seed} alpha=({alpha_base},{alpha_inc}) '
-                      f'final={result["final_acc"]:.2f} base={result["final_base_acc"]:.2f} '
-                      f'inc={result["final_incremental_acc"]:.2f} ({perf_counter() - start:.0f}s)',
-                      flush=True)
-            validation.extend(results)
-            selections.append(dict(select(results), backbone_seed=seed, split_seed=split_seed))
-    write_json(output / 'selection.json', {'selected_utc': datetime.now(timezone.utc).isoformat(),
-                                           'selections': selections})
-    print(json.dumps(selections, indent=1), flush=True)
-
-    # Test: refit selected configs on 100% of train.
-    test_cache = {}
-    for choice in selections:
-        seed = choice['backbone_seed']
-        x, y, _ = features[seed]['train']
-        tx, ty, _ = features[seed]['test']
-        for role in ('shared', 'pair'):
-            key = (seed, *choice[role])
-            if key not in test_cache:
-                test_cache[key] = run_incremental(classifier_cfg, split.tasks, x, y, tx, ty,
-                                                  *choice[role])
-                test_cache[key].update(backbone_seed=seed, stage='test')
-                print(f'[test] seed{seed} alpha={tuple(choice[role])} '
-                      f'final={test_cache[key]["final_acc"]:.2f}', flush=True)
-    report.update(
-        validation=validation, selection=selections,
-        test=list(test_cache.values()),
-        finished_utc=datetime.now(timezone.utc).isoformat(), status='completed',
-    )
+        tests.extend(by_pair.values())
+    report.update(test=tests, finished_utc=datetime.now(timezone.utc).isoformat(),
+                  status='completed')
     write_json(output / 'results.json', report)
     print(f'Completed E5: {output / "results.json"}', flush=True)
 

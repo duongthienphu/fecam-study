@@ -3,14 +3,14 @@
 import sys
 from pathlib import Path
 
-import numpy as np
 import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.engine.e5 import PAIRS, run_incremental, select, split_validation  # noqa: E402
+from scripts.report_e5 import tables  # noqa: E402
+from src.engine.e5 import PAIRS, run_incremental  # noqa: E402
 from src.models.fecam import FeCAM  # noqa: E402
 
 CFG = {'covariance_mode': 'classwise', 'tukey_beta': 0.5, 'normalize_features': True,
@@ -78,48 +78,37 @@ def test_invalid_alpha_and_shared_override_are_rejected():
         FeCAM(covariance_mode='shared').update(x, y, corr_norm_alpha=0.5)
 
 
-def test_split_validation_is_stratified_disjoint_and_deterministic():
-    labels = np.repeat(np.arange(5), 500)
-    rows = np.random.RandomState(9).permutation(len(labels))
-    fit, val = split_validation(labels, rows, 0.1, seed=3)
-    assert not (fit & val).any() and (fit | val).all()
-    assert (np.bincount(labels[val]) == 50).all()
-    # Same rows in a different order give the same held-out rows.
-    order = np.random.RandomState(1).permutation(len(labels))
-    _, val2 = split_validation(labels[order], rows[order], 0.1, seed=3)
-    assert set(rows[val]) == set(rows[order][val2])
-    _, val3 = split_validation(labels, rows, 0.1, seed=4)
-    assert set(rows[val]) != set(rows[val3])
-
-
 def test_run_incremental_reports_groups_and_shared_alpha_matches_plain_fecam():
     x, y = toy(n_classes=6, n=40)
-    fit, val = split_validation(y.numpy(), np.arange(len(y)), 0.25, seed=0)
     tasks = [[0, 1, 2], [3, 4], [5]]
-    fit_x, fit_y = x[torch.from_numpy(fit)], y[torch.from_numpy(fit)]
-    result = run_incremental(CFG, tasks, fit_x, fit_y,
-                             x[torch.from_numpy(val)], y[torch.from_numpy(val)], 1.0, 1.0)
+    train = torch.arange(len(y)) % 4 != 0
+    fit_x, fit_y, vx, vy = x[train], y[train], x[~train], y[~train]
+    result = run_incremental(CFG, tasks, fit_x, fit_y, vx, vy, 1.0, 1.0)
     assert [s['classes_seen'] for s in result['sessions']] == [3, 5, 6]
     assert result['sessions'][0]['incremental_accuracy'] is None
     plain = FeCAM()
     for task in tasks:
         m = torch.isin(fit_y, torch.tensor(task))
         plain.update(fit_x[m], fit_y[m])
-    vx, vy = x[torch.from_numpy(val)], y[torch.from_numpy(val)]
     expected = float((plain.predict(vx) == vy).double().mean() * 100)
     assert result['final_acc'] == pytest.approx(expected)
 
 
-def test_select_prefers_shared_on_ties_and_needs_all_pairs():
-    results = [{'alpha_base': b, 'alpha_inc': i, 'shared_control': b == i,
-                'final_acc': 50.0, 'avg_acc': 60.0} for b, i in PAIRS]
-    choice = select(results)
-    assert choice['shared'] == [1.0, 1.0] and choice['pair'] == [1.0, 1.0]
-    results[1]['final_acc'] = 51.0  # (0, 0.5)
-    choice = select(results)
-    assert choice['pair'] == [0.0, 0.5] and not choice['pair_is_shared']
+def test_tables_are_per_seed_and_inc_only_matches_e1_at_task_zero():
+    x, y = toy(n_classes=6, n=40)
+    tasks = [[0, 1, 2], [3, 4], [5]]
+    train = torch.arange(len(y)) % 4 != 0
+    runs = []
+    for seed in (1, 2):
+        for a, b in PAIRS:
+            run = run_incremental(CFG, tasks, x[train], y[train], x[~train], y[~train], a, b)
+            runs.append(dict(run, backbone_seed=seed))
+    out = tables({'tasks': tasks, 'test': runs})
+    assert set(out) == {1, 2, 'mean'}
+    assert [row['task'] for row in out[1]] == ['T0', 'T1', 'T2', 'Avg']
+    assert out[1][0]['delta_inc_a0'] == 0 and out[1][0]['delta_inc_a0.5'] == 0
     with pytest.raises(ValueError):
-        select(results[:8])
+        tables({'tasks': tasks, 'test': runs[:-1]})
 
 
 def test_kaggle_notebook_is_clean_and_compiles():
