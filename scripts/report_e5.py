@@ -15,10 +15,10 @@ Outputs (in --output-dir, default <results dir>/report):
   e5_test_long.csv       all 9 pairs x seeds x tasks with Acc_base,
                          Acc_incremental and Acc on all seen classes.
   e5_test_per_class.csv  per-class accuracy at the last task and delta vs E1.
-  e5_figure_seed{S}.png  one figure per seed: per-class change vs E1 at the last
-                         task, grouped by the task a class was introduced in
-                         (task 0 = base); dots are classes.
-  e5_figure.png          the same averaged over the seeds; dots are seeds.
+  e5_figure_seed{S}.png  one figure per seed: test accuracy (not deltas) at every
+                         task for the shared alphas 0, 0.5, 1 (= E1), on all seen,
+                         base and incremental classes.
+  e5_figure.png          the same averaged over the seeds.
 """
 
 import argparse
@@ -29,14 +29,17 @@ from pathlib import Path
 import numpy as np
 
 INK, INK2, GRID, AXIS = '#191919', '#666666', '#e7e7e7', '#c2c2c2'
-SERIES = {0.0: '#257de0', 0.5: '#f47230'}
+# (alpha, legend label, color) for the figures; gray marks the E1 reference.
+SERIES = ((0.0, 'α = 0', '#257de0'), (0.5, 'α = 0,5', '#f47230'),
+          (1.0, 'α = 1 (E1)', '#b4b4b4'))
+PANELS = (('seen_accuracy', 'Tất cả lớp đã thấy'),
+          ('base_accuracy', 'Lớp base (50 lớp của task 0)'),
+          ('incremental_accuracy', 'Lớp incremental (thêm từ task 1 trở đi)'))
 E1 = (1.0, 1.0)
 VIEWS = {
     'shared': [('shared_a0', (0.0, 0.0)), ('shared_a0.5', (0.5, 0.5))],
     'inc_only': [('inc_a0', (1.0, 0.0)), ('inc_a0.5', (1.0, 0.5))],
 }
-VIEW_TITLES = {'shared': 'Chính — một α chung cho mọi lớp: (α, α)',
-               'inc_only': 'Phụ — base giữ α = 1, chỉ đổi lớp incremental: (1, α)'}
 TABLE_PREFIX = {'shared': 'e5_table', 'inc_only': 'e5_supp_inc_only'}
 
 
@@ -128,62 +131,47 @@ def per_class_rows(results):
     return rows
 
 
-def plot(results, class_rows, path, seed=None):
-    """seed=None: mean over seeds (dots = seeds); else that seed (dots = classes)."""
+def plot(results, path, seed=None):
+    """Accuracy at every task for the shared alphas; seed=None means the seed average."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
 
     plt.rcParams.update({'font.size': 10, 'text.color': INK, 'axes.labelcolor': INK2,
                          'xtick.color': INK2, 'ytick.color': INK2, 'axes.edgecolor': AXIS})
-    _, all_seeds = lookup(results)
+    found, all_seeds = lookup(results)
     seeds = all_seeds if seed is None else [seed]
     n_tasks = len(results['tasks'])
-    deltas = {}
-    for row in class_rows:
-        # The incremental alpha identifies the series inside each view.
-        key = (row['view'], row['alpha_inc'], row['backbone_seed'], row['introduced_task'])
-        deltas.setdefault(key, []).append(row['delta_pp'])
-    fig, axes = plt.subplots(2, 1, figsize=(11, 7.6), sharex=True, sharey=True)
-    width = 0.36
-    for ax, (view, columns) in zip(axes, VIEWS.items()):
-        for k, (_, pair) in enumerate(columns):
-            a = pair[1]
-            values = np.array([[np.mean(deltas[(view, a, seed, t)]) for t in range(n_tasks)]
-                               for seed in seeds])
-            x = np.arange(n_tasks) + (k - 0.5) * (width + 0.04)
-            mean = values.mean(axis=0)
-            ax.bar(x, mean, width=width, color=SERIES[a], label=f'α = {a:g}', zorder=2)
-            if seed is None:
-                for seed_values in values:
-                    ax.scatter(x, seed_values, s=12, color=INK, linewidths=0, alpha=0.6,
-                               zorder=3)
-            else:
-                jitter = np.random.RandomState(0)
-                for t in range(n_tasks):
-                    points = deltas[(view, a, seed, t)]
-                    ax.scatter(x[t] + jitter.uniform(-0.35, 0.35, len(points)) * width, points,
-                               s=8, color=INK, linewidths=0, alpha=0.3, zorder=3)
-            for xi, m in zip(x, mean):
-                ax.annotate(f'{m:+.1f}', (xi, m), xytext=(0, 5 if m >= 0 else -13),
-                            textcoords='offset points', ha='center', fontsize=8, color=INK,
-                            zorder=4, bbox={'facecolor': '#ffffff', 'edgecolor': 'none',
-                                            'alpha': 0.85, 'pad': 1})
-        ax.axhline(0, color=INK2, linewidth=1, zorder=1)
-        ax.set_title(VIEW_TITLES[view], loc='left', fontsize=10)
-        ax.set_ylabel('Δ so với E1 (điểm %)')
+    sizes = np.cumsum([len(task) for task in results['tasks']])
+    fig, axes = plt.subplots(len(PANELS), 1, figsize=(13, 11), sharex=True)
+    width = 0.27
+    for ax, (key, title) in zip(axes, PANELS):
+        for k, (alpha, label, color) in enumerate(SERIES):
+            values = np.array([[np.nan if s[key] is None else s[key]
+                                for s in found[(sd, alpha, alpha)]['sessions']]
+                               for sd in seeds]).mean(axis=0)
+            x = np.arange(n_tasks) + (k - 1) * width
+            keep = ~np.isnan(values)  # no incremental classes at task 0
+            ax.bar(x[keep], values[keep], width=width - 0.02, color=color, label=label, zorder=2)
+            for xi, value in zip(x[keep], values[keep]):
+                ax.annotate(f'{value:.2f}', (xi, value), xytext=(0, 2),
+                            textcoords='offset points', ha='center', va='bottom',
+                            fontsize=8, color=INK)
+        if key == 'incremental_accuracy':
+            ax.text(0, 4, 'chưa có lớp\nincremental', ha='center', color=INK2, fontsize=9)
+        ax.set_ylim(0, 100)
+        ax.set_title(title, loc='left', fontsize=10)
+        ax.set_ylabel('Accuracy test (%)')
         ax.grid(axis='y', color=GRID, linewidth=0.8, zorder=0)
-        ax.margins(y=0.15)
         for side in ('top', 'right'):
             ax.spines[side].set_visible(False)
-        ax.legend(frameon=False, loc='best')
-    axes[-1].set_xticks(range(n_tasks),
-                        ['Base\n(task 0)'] + [f'Inc\ntask {t}' for t in range(1, n_tasks)])
-    fig.suptitle('E5 — nhóm lớp được lợi (>0) / bị giảm (<0) so với E1 (α = 1) ở task cuối\n'
-                 + (f'cột = trung bình các seed {", ".join(map(str, seeds))}; chấm = từng seed'
-                    if seed is None else
-                    f'backbone seed {seed}: cột = trung bình nhóm lớp; chấm = từng lớp'),
-                 x=0.01, ha='left', fontsize=11, color=INK)
+    axes[-1].set_xticks(range(n_tasks), [f'T{t}\n({sizes[t]} lớp đã thấy)' for t in range(n_tasks)])
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc='upper right', ncol=len(SERIES), frameon=False)
+    who = (f'backbone seed {seed}' if seed is not None
+           else f'trung bình các seed {", ".join(map(str, seeds))}')
+    fig.suptitle(f'E5 — accuracy tại từng mốc, một α chung cho mọi lớp\n{who}',
+                 x=0.01, ha='left', fontsize=12, color=INK)
     fig.tight_layout()
     fig.savefig(path, dpi=160, facecolor='#ffffff')
     plt.close(fig)
@@ -206,9 +194,9 @@ def main(argv=None):
     classes = per_class_rows(results)
     write_csv(out / 'e5_test_long.csv', long_rows(results))
     write_csv(out / 'e5_test_per_class.csv', classes)
-    plot(results, classes, out / 'e5_figure.png')
+    plot(results, out / 'e5_figure.png')
     for seed in lookup(results)[1]:
-        plot(results, classes, out / f'e5_figure_seed{seed}.png', seed=seed)
+        plot(results, out / f'e5_figure_seed{seed}.png', seed=seed)
     print(f'Wrote E5 report to {out}')
 
 

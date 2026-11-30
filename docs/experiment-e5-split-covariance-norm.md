@@ -76,8 +76,8 @@ python scripts/upload_e5_to_wandb.py outputs/e5/results.json
 | `report/e5_supp_inc_only_*.csv` | Bảng phụ (1, α), theo từng seed và trung bình |
 | `report/e5_test_long.csv` | Đủ 9 cặp: `acc_base`, `acc_incremental`, `acc_seen` theo seed và task |
 | `report/e5_test_per_class.csv` | Accuracy từng lớp ở task cuối và Δ so với E1 |
-| `report/e5_figure_seed1.png`, `seed2`, `seed3` | Mỗi seed một hình, cùng bố cục với hình trung bình; chấm là từng lớp |
-| `report/e5_figure.png` | Δ so với E1 ở task cuối theo nhóm lớp (base, task 1…5), hai cách đọc; chấm là từng seed |
+| `report/e5_figure_seed1.png`, `seed2`, `seed3` | Mỗi seed một hình: accuracy test tại T0–T5 của α chung 0; 0,5; 1 (E1), gồm 3 phần: tất cả lớp đã thấy, lớp base, lớp incremental |
+| `report/e5_figure.png` | Hình tương tự, trung bình 3 seed |
 
 ## W&B
 
