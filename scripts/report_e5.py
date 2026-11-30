@@ -2,14 +2,16 @@
 
 Two views of the alpha grid, each compared against alpha=(1, 1), which is the
 E1 classwise setting (E3 for training seeds 2 and 3):
-  shared    one alpha for all classes: (a, a)
-  inc_only  base classes keep alpha=1, incremental classes use a: (1, a);
+  shared    MAIN. One alpha for all classes: (a, a)
+  inc_only  supplementary. Base keeps alpha=1, incremental classes use a: (1, a);
             task 0 is identical to E1 by construction.
 
 Outputs (in --output-dir, default <results dir>/report):
-  e5_table_seed{S}.csv   one table per seed: accuracy on all seen classes at
-                         every task plus their mean (Avg), with delta vs E1.
-  e5_table_mean.csv      the same table averaged over the seeds.
+  e5_table_seed{S}.csv   MAIN, one table per seed (shared alpha): accuracy on all
+                         seen classes at every task plus their mean (Avg), with
+                         delta vs E1.
+  e5_table_mean.csv      the main table averaged over the seeds.
+  e5_supp_inc_only_{seed{S},mean}.csv  the same tables for the inc_only view.
   e5_test_long.csv       all 9 pairs x seeds x tasks with Acc_base,
                          Acc_incremental and Acc on all seen classes.
   e5_test_per_class.csv  per-class accuracy at the last task and delta vs E1.
@@ -31,8 +33,9 @@ VIEWS = {
     'shared': [('shared_a0', (0.0, 0.0)), ('shared_a0.5', (0.5, 0.5))],
     'inc_only': [('inc_a0', (1.0, 0.0)), ('inc_a0.5', (1.0, 0.5))],
 }
-VIEW_TITLES = {'shared': 'Một α chung cho mọi lớp: (α, α)',
-               'inc_only': 'Base giữ α = 1, chỉ đổi lớp incremental: (1, α)'}
+VIEW_TITLES = {'shared': 'Chính — một α chung cho mọi lớp: (α, α)',
+               'inc_only': 'Phụ — base giữ α = 1, chỉ đổi lớp incremental: (1, α)'}
+TABLE_PREFIX = {'shared': 'e5_table', 'inc_only': 'e5_supp_inc_only'}
 
 
 def write_csv(path, rows):
@@ -60,7 +63,7 @@ def seen_curve(result):
     return values + [float(np.mean(values))]
 
 
-def table_rows(tasks, curves):
+def table_rows(tasks, curves, columns):
     """curves: {(alpha_base, alpha_inc): [task 0..T, Avg]}"""
     n_tasks = len(tasks)
     sizes = np.cumsum([len(task) for task in tasks])
@@ -69,22 +72,21 @@ def table_rows(tasks, curves):
         row = {'task': f'T{i}' if i < n_tasks else 'Avg',
                'classes_seen': int(sizes[i]) if i < n_tasks else '',
                'E1_a1': r(curves[E1][i])}
-        for columns in VIEWS.values():
-            for name, pair in columns:
-                row[name] = r(curves[pair][i])
-                row[f'delta_{name}'] = r(curves[pair][i] - curves[E1][i])
+        for name, pair in columns:
+            row[name] = r(curves[pair][i])
+            row[f'delta_{name}'] = r(curves[pair][i] - curves[E1][i])
         rows.append(row)
     return rows
 
 
-def tables(results):
-    """Return {seed or 'mean': rows}."""
+def tables(results, view='shared'):
+    """Return {seed or 'mean': rows} for one view."""
     found, seeds = lookup(results)
     pairs = [E1] + [pair for columns in VIEWS.values() for _, pair in columns]
     per_seed = {seed: {p: seen_curve(found[(seed, *p)]) for p in pairs} for seed in seeds}
-    out = {seed: table_rows(results['tasks'], per_seed[seed]) for seed in seeds}
+    out = {seed: table_rows(results['tasks'], per_seed[seed], VIEWS[view]) for seed in seeds}
     mean = {p: np.mean([per_seed[s][p] for s in seeds], axis=0).tolist() for p in pairs}
-    out['mean'] = table_rows(results['tasks'], mean)
+    out['mean'] = table_rows(results['tasks'], mean, VIEWS[view])
     return out
 
 
@@ -181,9 +183,10 @@ def main(argv=None):
         raise ValueError('E5 results are incomplete')
     out = Path(args.output_dir) if args.output_dir else Path(args.results).parent / 'report'
     out.mkdir(parents=True, exist_ok=True)
-    for key, rows in tables(results).items():
-        name = 'e5_table_mean.csv' if key == 'mean' else f'e5_table_seed{key}.csv'
-        write_csv(out / name, rows)
+    for view, prefix in TABLE_PREFIX.items():
+        for key, rows in tables(results, view).items():
+            suffix = 'mean' if key == 'mean' else f'seed{key}'
+            write_csv(out / f'{prefix}_{suffix}.csv', rows)
     classes = per_class_rows(results)
     write_csv(out / 'e5_test_long.csv', long_rows(results))
     write_csv(out / 'e5_test_per_class.csv', classes)

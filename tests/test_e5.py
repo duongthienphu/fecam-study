@@ -106,7 +106,9 @@ def test_tables_are_per_seed_and_inc_only_matches_e1_at_task_zero():
     out = tables({'tasks': tasks, 'test': runs})
     assert set(out) == {1, 2, 'mean'}
     assert [row['task'] for row in out[1]] == ['T0', 'T1', 'T2', 'Avg']
-    assert out[1][0]['delta_inc_a0'] == 0 and out[1][0]['delta_inc_a0.5'] == 0
+    assert 'delta_shared_a0' in out[1][0] and 'inc_a0' not in out[1][0]
+    supp = tables({'tasks': tasks, 'test': runs}, 'inc_only')
+    assert supp[1][0]['delta_inc_a0'] == 0 and supp[1][0]['delta_inc_a0.5'] == 0
     with pytest.raises(ValueError):
         tables({'tasks': tasks, 'test': runs[:-1]})
 

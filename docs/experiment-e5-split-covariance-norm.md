@@ -32,9 +32,9 @@ summary chạy trên cùng checkpoint (sai số ≤ 0,1 điểm %). Nếu lệch
 tất nhưng in cảnh báo và ghi `passed: false` trong `results.json`; cần tìm
 nguyên nhân trước khi so số E5 với bảng E1/E3 cũ.
 
-**Hai cách đọc bảng**, đều tính Δ so với α = (1, 1):
-- α chung: (0, 0) và (0,5; 0,5);
-- chỉ đổi lớp incremental: (1, 0) và (1; 0,5). Ở T0 chỉ có lớp base nên hai cấu
+**Bảng chính và bảng phụ**, đều tính Δ so với α = (1, 1):
+- chính — α chung: (0, 0) và (0,5; 0,5);
+- phụ — chỉ đổi lớp incremental: (1, 0) và (1; 0,5). Ở T0 chỉ có lớp base nên hai cấu
   hình này trùng E1 theo cách xây dựng; khác biệt chỉ có thể xuất hiện từ T1.
 
 Bốn cặp còn lại vẫn nằm trong `e5_test_long.csv`.
@@ -71,8 +71,9 @@ python scripts/upload_e5_to_wandb.py outputs/e5/results.json
 | File | Nội dung |
 |---|---|
 | `outputs/e5/results.json` | 9 cặp × 3 seed, mọi task |
-| `report/e5_table_seed1.csv`, `seed2`, `seed3` | Mỗi seed một bảng: T0–T5 và Avg của accuracy trên lớp đã thấy, kèm Δ so với E1 |
-| `report/e5_table_mean.csv` | Bảng trung bình 3 seed |
+| `report/e5_table_seed1.csv`, `seed2`, `seed3` | **Bảng chính** (α chung), mỗi seed một bảng: T0–T5 và Avg của accuracy trên lớp đã thấy, kèm Δ so với E1 |
+| `report/e5_table_mean.csv` | Bảng chính trung bình 3 seed |
+| `report/e5_supp_inc_only_*.csv` | Bảng phụ (1, α), theo từng seed và trung bình |
 | `report/e5_test_long.csv` | Đủ 9 cặp: `acc_base`, `acc_incremental`, `acc_seen` theo seed và task |
 | `report/e5_test_per_class.csv` | Accuracy từng lớp ở task cuối và Δ so với E1 |
 | `report/e5_figure.png` | Δ so với E1 ở task cuối theo nhóm lớp (base, task 1…5), hai cách đọc; chấm là từng seed |

@@ -3,8 +3,8 @@
 Creates, in one W&B group (default "e5-split-covariance-norm"):
   * one run per (backbone seed, alpha pair), 9 per seed, logging Acc_base /
     Acc_incremental / Acc_seen at every task;
-  * one "e5-summary" run with one table per seed, the mean table, the long and
-    per-class tables, the figure, and an artifact with results.json and CSVs.
+  * one "e5-summary" run with the main (shared alpha) table per seed and their
+    mean, the supplementary inc_only tables, the long and per-class tables, the figure, and an artifact with results.json and CSVs.
 
 Auth: WANDB_API_KEY from the environment or the ignored local .env file
 (Kaggle: a Secret named WANDB_API_KEY). Use --mode offline to test without a key.
@@ -57,8 +57,9 @@ def main(argv=None):
         raise ValueError('E5 results are incomplete')
     report_dir = Path(args.report_dir) if args.report_dir else results_path.parent / 'report'
     seeds = sorted(b['backbone_seed'] for b in results['backbones'])
-    names = [f'e5_table_seed{seed}.csv' for seed in seeds]
-    names += ['e5_table_mean.csv', 'e5_test_long.csv', 'e5_test_per_class.csv', 'e5_figure.png']
+    names = [f'{prefix}_{suffix}.csv' for prefix in ('e5_table', 'e5_supp_inc_only')
+             for suffix in [*(f'seed{seed}' for seed in seeds), 'mean']]
+    names += ['e5_test_long.csv', 'e5_test_per_class.csv', 'e5_figure.png']
     files = {name: report_dir / name for name in names}
     missing = [str(path) for path in files.values() if not path.is_file()]
     if missing:
