@@ -76,12 +76,18 @@ python scripts/upload_e5_to_wandb.py outputs/e5/results.json
 | `report/e5_supp_inc_only_*.csv` | Bảng phụ (1, α), theo từng seed và trung bình |
 | `report/e5_test_long.csv` | Đủ 9 cặp: `acc_base`, `acc_incremental`, `acc_seen` theo seed và task |
 | `report/e5_test_per_class.csv` | Accuracy từng lớp ở task cuối và Δ so với E1 |
-| `report/e5_figure_seed1.png`, `seed2`, `seed3` | Mỗi seed một hình: accuracy test tại T0–T5 của α chung 0; 0,5; 1 (E1), gồm 3 phần: tất cả lớp đã thấy, lớp base, lớp incremental |
-| `report/e5_figure.png` | Hình tương tự, trung bình 3 seed |
+
+| `report/e5_figure_seed{S}.png`, `e5_figure.png` | Accuracy test trên tất cả lớp đã thấy tại T0–T5, α chung 0; 0,5; 1 (E1); từng seed và trung bình |
+| `report/e5_figure_groups_seed{S}.png`, `e5_figure_groups.png` | Tương tự, tách lớp base và lớp incremental |
 
 ## W&B
 
-`upload_e5_to_wandb.py` đưa lên project `fecam-study` (entity
-`duongthienphu-university-of-science-vnuhcm`), group `e5-split-covariance-norm`:
-một run cho mỗi (seed, cặp α), tổng 27 run, log accuracy theo task; và một run
-`e5-summary` chứa các bảng, hình và artifact kết quả.
+Trình bày theo khuôn của E1/E3 trong project `fecam-study`
+(`scripts/upload_e5_to_wandb.py`; `--parts` để chỉ upload một phần):
+
+| Phần | Run | Nội dung |
+|---|---|---|
+| `runs` | `e5-fecam-classwise-alpha-{α}-seed-{S}` (9 run, group `e5-seed-{S}`) | Metric cùng tên với run E1/E3 (`seen_acc_percent`, `task_i_acc_percent`, `avg/final/bwt`) nên chồng được trên cùng biểu đồ |
+| `shared` | `E5-1-alpha-shared-comparison-csv` | **Kết quả chính**: accuracy theo task, bảng từng seed và trung bình, độ ổn định (mean ± sample SD), hình |
+| `groups` | `E5-2-base-incremental-comparison-csv` | Acc_base, Acc_incremental, Final Acc theo seed và task, hình |
+| `pairs` | `E5-3-alpha-pairs-comparison-csv` | Phụ: đủ 9 cặp (α_base, α_inc), từng seed và mean ± sample SD |

@@ -15,10 +15,10 @@ Outputs (in --output-dir, default <results dir>/report):
   e5_test_long.csv       all 9 pairs x seeds x tasks with Acc_base,
                          Acc_incremental and Acc on all seen classes.
   e5_test_per_class.csv  per-class accuracy at the last task and delta vs E1.
-  e5_figure_seed{S}.png  one figure per seed: test accuracy (not deltas) at every
-                         task for the shared alphas 0, 0.5, 1 (= E1), on all seen,
-                         base and incremental classes.
-  e5_figure.png          the same averaged over the seeds.
+  e5_figure_seed{S}.png  one figure per seed: test accuracy (not deltas) on all
+                         seen classes at every task for shared alpha 0, 0.5, 1 (= E1).
+  e5_figure_groups_seed{S}.png  the same split into base and incremental classes.
+  e5_figure.png, e5_figure_groups.png  the two figures averaged over the seeds.
 """
 
 import argparse
@@ -32,9 +32,14 @@ INK, INK2, GRID, AXIS = '#191919', '#666666', '#e7e7e7', '#c2c2c2'
 # (alpha, legend label, color) for the figures; gray marks the E1 reference.
 SERIES = ((0.0, 'α = 0', '#257de0'), (0.5, 'α = 0,5', '#f47230'),
           (1.0, 'α = 1 (E1)', '#b4b4b4'))
-PANELS = (('seen_accuracy', 'Tất cả lớp đã thấy'),
-          ('base_accuracy', 'Lớp base (50 lớp của task 0)'),
-          ('incremental_accuracy', 'Lớp incremental (thêm từ task 1 trở đi)'))
+# figure file stem -> (title, panels)
+FIGURES = {
+    'e5_figure': ('accuracy trên tất cả lớp đã thấy',
+                  (('seen_accuracy', 'Tất cả lớp đã thấy'),)),
+    'e5_figure_groups': ('accuracy theo nhóm lớp',
+                         (('base_accuracy', 'Lớp base (50 lớp của task 0)'),
+                          ('incremental_accuracy', 'Lớp incremental (thêm từ task 1 trở đi)'))),
+}
 E1 = (1.0, 1.0)
 VIEWS = {
     'shared': [('shared_a0', (0.0, 0.0)), ('shared_a0.5', (0.5, 0.5))],
@@ -131,7 +136,7 @@ def per_class_rows(results):
     return rows
 
 
-def plot(results, path, seed=None):
+def plot(results, path, stem, seed=None):
     """Accuracy at every task for the shared alphas; seed=None means the seed average."""
     import matplotlib
     matplotlib.use('Agg')
@@ -143,9 +148,12 @@ def plot(results, path, seed=None):
     seeds = all_seeds if seed is None else [seed]
     n_tasks = len(results['tasks'])
     sizes = np.cumsum([len(task) for task in results['tasks']])
-    fig, axes = plt.subplots(len(PANELS), 1, figsize=(13, 11), sharex=True)
+    what, panels = FIGURES[stem]
+    fig, axes = plt.subplots(len(panels), 1, figsize=(13, 1.2 + 3.6 * len(panels)),
+                             sharex=True, squeeze=False)
+    axes = axes[:, 0]
     width = 0.27
-    for ax, (key, title) in zip(axes, PANELS):
+    for ax, (key, title) in zip(axes, panels):
         for k, (alpha, label, color) in enumerate(SERIES):
             values = np.array([[np.nan if s[key] is None else s[key]
                                 for s in found[(sd, alpha, alpha)]['sessions']]
@@ -170,7 +178,7 @@ def plot(results, path, seed=None):
     fig.legend(handles, labels, loc='upper right', ncol=len(SERIES), frameon=False)
     who = (f'backbone seed {seed}' if seed is not None
            else f'trung bình các seed {", ".join(map(str, seeds))}')
-    fig.suptitle(f'E5 — accuracy tại từng mốc, một α chung cho mọi lớp\n{who}',
+    fig.suptitle(f'E5 — {what} tại từng mốc, một α chung cho mọi lớp\n{who}',
                  x=0.01, ha='left', fontsize=12, color=INK)
     fig.tight_layout()
     fig.savefig(path, dpi=160, facecolor='#ffffff')
@@ -194,9 +202,10 @@ def main(argv=None):
     classes = per_class_rows(results)
     write_csv(out / 'e5_test_long.csv', long_rows(results))
     write_csv(out / 'e5_test_per_class.csv', classes)
-    plot(results, out / 'e5_figure.png')
-    for seed in lookup(results)[1]:
-        plot(results, out / f'e5_figure_seed{seed}.png', seed=seed)
+    for stem in FIGURES:
+        plot(results, out / f'{stem}.png', stem)
+        for seed in lookup(results)[1]:
+            plot(results, out / f'{stem}_seed{seed}.png', stem, seed=seed)
     print(f'Wrote E5 report to {out}')
 
 
