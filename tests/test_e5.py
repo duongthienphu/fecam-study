@@ -122,11 +122,11 @@ def test_wandb_tables_follow_e2_table4_with_all_nine_pairs():
                  backbone_seed=seed) for seed in (1, 2) for a, b in PAIRS]
     results = {'tasks': tasks, 'test': runs}
     out = table4_tables(results)
-    assert len(out['table4']) == 9 * 2 and len(out['table4_mean']) == 9
-    assert list(out['table4'][0])[:9] == [
+    assert len(out['alpha_pairs']) == 9 * 2 and len(out['alpha_pairs_mean']) == 9
+    assert list(out['alpha_pairs'][0])[:9] == [
         'run', 'seed', 'variant', 'avg_acc_pct', 'final_acc_pct', 'paper_avg_acc_pct',
         'paper_final_acc_pct', 'avg_delta_pp', 'final_delta_pp']
-    by_run = {row['run']: row for row in out['table4']}
+    by_run = {row['run']: row for row in out['alpha_pairs']}
     assert by_run['fecam-abase1-ainc1__seed1']['final_delta_vs_alpha1_pp'] == 0
     assert by_run['fecam-abase0.5-ainc0.5__seed1']['paper_avg_acc_pct'] is None
     assert by_run['fecam-abase0-ainc0__seed2']['paper_final_acc_pct'] == 52.1

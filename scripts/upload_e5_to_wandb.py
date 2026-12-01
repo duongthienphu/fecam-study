@@ -1,9 +1,9 @@
 """Upload E5 to W&B in the style of E2 (Table 4): three runs in group "E5".
 
 Parts (--parts, default all), one run each:
-  table    "E5-1-table4-comparison": table4 with all 9 (alpha_base, alpha_inc)
+  table    "E5-1-alpha-pairs-results": alpha_pairs with all 9 (alpha_base, alpha_inc)
            pairs x 3 seeds, using E2's column names plus Acc_base,
-           Acc_incremental and the change vs alpha=(1, 1); table4_mean holds the
+           Acc_incremental and the change vs alpha=(1, 1); alpha_pairs_mean holds the
            mean and sample SD over seeds.
   tasks    "E5-2-accuracy-by-task": accuracy at every task for all 9 pairs (all
            seen, base, incremental classes), with 9-line charts of the seed mean.
@@ -25,7 +25,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ENTITY = 'duongthienphu-university-of-science-vnuhcm'
 PARTS = ('table', 'tasks', 'figures')
-RUN_NAMES = {'table': 'E5-1-table4-comparison', 'tasks': 'E5-2-accuracy-by-task',
+RUN_NAMES = {'table': 'E5-1-alpha-pairs-results', 'tasks': 'E5-2-accuracy-by-task',
              'figures': 'E5-3-figures'}
 REFERENCE = (1.0, 1.0)  # the E1 classwise setting (E3 for training seeds 2 and 3)
 # CIFAR-100 Table 4 values (Avg, Final) as logged by E2; the paper has no alpha=0.5
@@ -100,7 +100,7 @@ def table4_tables(results):
             row[name] = float(np.mean(values))
             row[f'{name}_std'] = sample_std(values)
         mean.append(row)
-    return {'table4': rows, 'table4_mean': mean}
+    return {'alpha_pairs': rows, 'alpha_pairs_mean': mean}
 
 
 def task_tables(results):
@@ -185,7 +185,7 @@ def main(argv=None):
     for part in [p for p in PARTS if p in args.parts]:
         run = wandb.init(project=args.project, entity=args.entity, mode=args.mode,
                          group='E5', job_type='summary', name=RUN_NAMES[part],
-                         tags=['E5', 'table4-ablation'], config=config, notes=notes,
+                         tags=['E5', 'alpha-pairs'], config=config, notes=notes,
                          reinit=True)
         try:
             artifact = wandb.Artifact(f'e5-{part}', type='evaluation')

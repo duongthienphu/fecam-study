@@ -87,7 +87,7 @@ Theo khuôn Table 4 của E2, gồm 3 run trong group `E5`
 
 | Phần | Run | Nội dung |
 |---|---|---|
-| `table` | `E5-1-table4-comparison` | `table4`: 9 cặp × 3 seed, cột trùng tên với E2, thêm `alpha_base`, `alpha_inc`, `acc_base_pct`, `acc_incremental_pct` và Δ so với α = (1, 1); `table4_mean`: mean và sample SD |
+| `table` | `E5-1-alpha-pairs-results` | `alpha_pairs`: 9 cặp × 3 seed, cột trùng tên với E2, thêm `alpha_base`, `alpha_inc`, `acc_base_pct`, `acc_incremental_pct` và Δ so với α = (1, 1); `alpha_pairs_mean`: mean và sample SD |
 | `tasks` | `E5-2-accuracy-by-task` | Accuracy theo mốc của đủ 9 cặp (lớp đã thấy, base, incremental) và 3 biểu đồ đường 9 cặp (trung bình seed) |
 | `figures` | `E5-3-figures` | Cột accuracy theo mốc (α chung), theo nhóm lớp, và lưới 3×3 của 9 cặp; từng seed và trung bình |
 
