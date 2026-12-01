@@ -76,18 +76,20 @@ python scripts/upload_e5_to_wandb.py outputs/e5/results.json
 | `report/e5_supp_inc_only_*.csv` | Bảng phụ (1, α), theo từng seed và trung bình |
 | `report/e5_test_long.csv` | Đủ 9 cặp: `acc_base`, `acc_incremental`, `acc_seen` theo seed và task |
 | `report/e5_test_per_class.csv` | Accuracy từng lớp ở task cuối và Δ so với E1 |
-
 | `report/e5_figure_seed{S}.png`, `e5_figure.png` | Accuracy test trên tất cả lớp đã thấy tại T0–T5, α chung 0; 0,5; 1 (E1); từng seed và trung bình |
 | `report/e5_figure_groups_seed{S}.png`, `e5_figure_groups.png` | Tương tự, tách lớp base và lớp incremental |
+| `report/e5_figure_pairs_seed{S}.png`, `e5_figure_pairs.png` | Đủ 9 cặp dạng lưới 3×3: Avg, Final, Acc_base, Acc_incremental |
 
 ## W&B
 
-Trình bày theo khuôn của E1/E3 trong project `fecam-study`
+Theo khuôn Table 4 của E2, gồm 3 run trong group `E5`
 (`scripts/upload_e5_to_wandb.py`; `--parts` để chỉ upload một phần):
 
 | Phần | Run | Nội dung |
 |---|---|---|
-| `runs` | `e5-fecam-classwise-alpha-{α}-seed-{S}` (9 run, group `e5-seed-{S}`) | Metric cùng tên với run E1/E3 (`seen_acc_percent`, `task_i_acc_percent`, `avg/final/bwt`) nên chồng được trên cùng biểu đồ |
-| `shared` | `E5-1-alpha-shared-comparison-csv` | **Kết quả chính**: accuracy theo task, bảng từng seed và trung bình, độ ổn định (mean ± sample SD), hình |
-| `groups` | `E5-2-base-incremental-comparison-csv` | Acc_base, Acc_incremental, Final Acc theo seed và task, hình |
-| `pairs` | `E5-3-alpha-pairs-comparison-csv` | Phụ: đủ 9 cặp (α_base, α_inc), từng seed và mean ± sample SD |
+| `table` | `E5-1-table4-comparison` | `table4`: 9 cặp × 3 seed, cột trùng tên với E2, thêm `alpha_base`, `alpha_inc`, `acc_base_pct`, `acc_incremental_pct` và Δ so với α = (1, 1); `table4_mean`: mean và sample SD |
+| `tasks` | `E5-2-accuracy-by-task` | Accuracy theo mốc của đủ 9 cặp (lớp đã thấy, base, incremental) và 3 biểu đồ đường 9 cặp (trung bình seed) |
+| `figures` | `E5-3-figures` | Cột accuracy theo mốc (α chung), theo nhóm lớp, và lưới 3×3 của 9 cặp; từng seed và trung bình |
+
+Số tham chiếu paper chỉ có cho (0, 0) và (1, 1). E2 tính điểm bằng
+pseudo-inverse, E5 chuẩn hóa L2 như E1, nên không so trực tiếp số E5 với số E2.

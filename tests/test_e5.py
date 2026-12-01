@@ -10,8 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from scripts.report_e5 import tables  # noqa: E402
-from scripts.upload_e5_to_wandb import (group_tables, pair_tables, run_payload,  # noqa: E402
-                                        shared_tables)
+from scripts.upload_e5_to_wandb import line_charts, table4_tables, task_tables  # noqa: E402
 from src.engine.e5 import PAIRS, run_incremental  # noqa: E402
 from src.models.fecam import FeCAM  # noqa: E402
 
@@ -115,28 +114,28 @@ def test_tables_are_per_seed_and_inc_only_matches_e1_at_task_zero():
         tables({'tasks': tasks, 'test': runs[:-1]})
 
 
-def test_wandb_payloads_follow_e1_e3_layout():
+def test_wandb_tables_follow_e2_table4_with_all_nine_pairs():
     x, y = toy(n_classes=6, n=40)
     tasks = [[0, 1, 2], [3, 4], [5]]
     train = torch.arange(len(y)) % 4 != 0
     runs = [dict(run_incremental(CFG, tasks, x[train], y[train], x[~train], y[~train], a, b),
                  backbone_seed=seed) for seed in (1, 2) for a, b in PAIRS]
-    results = {'tasks': tasks, 'test': runs, 'class_order_sha256': 'o',
-               'config': {'training': {'weight_decay': 0.0001}},
-               'backbones': [{'backbone_seed': s, 'checkpoint_sha256': str(s)} for s in (1, 2)]}
-    shared = shared_tables(results)
-    assert len(shared['E5/seen_accuracy_by_task']) == 3 * 2 * 3
-    stability = shared['E5/seed_stability']
-    assert [r['seed'] for r in stability[:3]] == ['1', '2', '1–2']
-    assert stability[2]['checkpoint_sha256'] is None
-    assert stability[2]['final_acc_percent'] == pytest.approx(
-        (stability[0]['final_acc_percent'] + stability[1]['final_acc_percent']) / 2)
-    assert len({tuple(row) for table in (shared, group_tables(results), pair_tables(results))
-                for row in table[next(iter(table))]}) == 3  # one column set per table
-    assert len(pair_tables(results)['E5/alpha_pairs']) == 9 * 3
-    history, summary = run_payload(results, 1, 1.0)
-    assert summary['avg_delta_vs_alpha1_pp'] == 0
-    assert 'incremental_acc_percent' not in history[0] and 'task_2_acc_percent' in history[2]
+    results = {'tasks': tasks, 'test': runs}
+    out = table4_tables(results)
+    assert len(out['table4']) == 9 * 2 and len(out['table4_mean']) == 9
+    assert list(out['table4'][0])[:9] == [
+        'run', 'seed', 'variant', 'avg_acc_pct', 'final_acc_pct', 'paper_avg_acc_pct',
+        'paper_final_acc_pct', 'avg_delta_pp', 'final_delta_pp']
+    by_run = {row['run']: row for row in out['table4']}
+    assert by_run['fecam-abase1-ainc1__seed1']['final_delta_vs_alpha1_pp'] == 0
+    assert by_run['fecam-abase0.5-ainc0.5__seed1']['paper_avg_acc_pct'] is None
+    assert by_run['fecam-abase0-ainc0__seed2']['paper_final_acc_pct'] == 52.1
+    by_task = task_tables(results)
+    assert all(len(rows) == 9 * 3 for rows in by_task.values())  # 2 seeds + mean
+    assert by_task['incremental_acc_by_task'][2]['T0'] is None
+    charts = line_charts(by_task, len(tasks))
+    assert all(len(ys) == 9 and len(ys[0]) == len(xs) for _, _, xs, ys, _ in charts)
+    assert charts[-1][2] == [1, 2]
 
 
 def test_kaggle_notebook_is_clean_and_compiles():

@@ -18,7 +18,9 @@ Outputs (in --output-dir, default <results dir>/report):
   e5_figure_seed{S}.png  one figure per seed: test accuracy (not deltas) on all
                          seen classes at every task for shared alpha 0, 0.5, 1 (= E1).
   e5_figure_groups_seed{S}.png  the same split into base and incremental classes.
-  e5_figure.png, e5_figure_groups.png  the two figures averaged over the seeds.
+  e5_figure_pairs_seed{S}.png  all 9 (alpha_base, alpha_inc) pairs as 3x3 grids:
+                         Avg, Final, Acc_base and Acc_incremental.
+  e5_figure.png, e5_figure_groups.png, e5_figure_pairs.png  averaged over seeds.
 """
 
 import argparse
@@ -185,6 +187,51 @@ def plot(results, path, stem, seed=None):
     plt.close(fig)
 
 
+# Last-task metrics shown for every (alpha_base, alpha_inc) pair.
+PAIR_METRICS = (('avg_acc', 'Avg Acc (trung bình T0–T5)'), ('final_acc', 'Final Acc (T5)'),
+                ('final_base_acc', 'Acc_base ở T5'),
+                ('final_incremental_acc', 'Acc_incremental ở T5'))
+
+
+def plot_pairs(results, path, seed=None):
+    """3x3 grid (alpha_base x alpha_inc) per metric; seed=None means the seed average."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+
+    found, all_seeds = lookup(results)
+    seeds = all_seeds if seed is None else [seed]
+    alphas = sorted({a for _, a, _ in found})
+    plt.rcParams.update({'font.size': 10, 'text.color': INK, 'axes.labelcolor': INK2,
+                         'xtick.color': INK2, 'ytick.color': INK2})
+    fig, axes = plt.subplots(2, 2, figsize=(10, 8.4))
+    for ax, (key, title) in zip(axes.flat, PAIR_METRICS):
+        grid = np.array([[np.mean([found[(s, a, b)][key] for s in seeds]) for b in alphas]
+                         for a in alphas])
+        # One shared 0-100 scale, so shades are comparable across the four grids.
+        ax.imshow(grid, cmap='Blues', vmin=0, vmax=100)
+        for i in range(len(alphas)):
+            for j in range(len(alphas)):
+                ax.text(j, i, f'{grid[i, j]:.2f}', ha='center', va='center', fontsize=11,
+                        color='#ffffff' if grid[i, j] > 55 else INK,
+                        fontweight='bold' if i == j else 'normal')
+        ax.set_xticks(range(len(alphas)), [f'{a:g}' for a in alphas])
+        ax.set_yticks(range(len(alphas)), [f'{a:g}' for a in alphas])
+        ax.set_xlabel('α incremental')
+        ax.set_ylabel('α base')
+        ax.set_title(title, loc='left', fontsize=10)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+    who = (f'backbone seed {seed}' if seed is not None
+           else f'trung bình các seed {", ".join(map(str, seeds))}')
+    fig.suptitle(f'E5 — đủ 9 cặp (α base, α incremental), accuracy test (%)\n'
+                 f'{who}; số in đậm trên đường chéo = một α chung',
+                 x=0.01, ha='left', fontsize=12, color=INK)
+    fig.tight_layout()
+    fig.savefig(path, dpi=160, facecolor='#ffffff')
+    plt.close(fig)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('results', help='outputs/e5/results.json')
@@ -206,6 +253,9 @@ def main(argv=None):
         plot(results, out / f'{stem}.png', stem)
         for seed in lookup(results)[1]:
             plot(results, out / f'{stem}_seed{seed}.png', stem, seed=seed)
+    plot_pairs(results, out / 'e5_figure_pairs.png')
+    for seed in lookup(results)[1]:
+        plot_pairs(results, out / f'e5_figure_pairs_seed{seed}.png', seed=seed)
     print(f'Wrote E5 report to {out}')
 
 
