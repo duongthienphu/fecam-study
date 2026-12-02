@@ -67,7 +67,7 @@ def test_variant_names_are_unique_and_include_reference():
     assert len(set(names)) == len(names) and 'diag_a1_E1' in names
 
 
-@pytest.mark.parametrize('name', ['kaggle_e5_eigen_normalization', 'kaggle_e5_eigen_diagnosis', 'kaggle_e5_kappa'])
+@pytest.mark.parametrize('name', ['kaggle_e5_eigen_normalization', 'kaggle_e5_eigen_diagnosis', 'kaggle_e5_kappa', 'kaggle_e5_sweep'])
 def test_notebook_is_clean_and_compiles(name):
     path = ROOT / f'notebooks/{name}.ipynb'
     for cell in json.loads(path.read_text(encoding='utf-8'))['cells']:
@@ -142,3 +142,15 @@ def test_kappa_report_selects_on_one_seed():
     rows = selection(results)
     assert len(rows) == 2 and rows[0]['selected_on_seed'] == 1
     assert rows[0]['selected_kappa'] in kappas
+
+
+def test_sweep_grid_and_alpha_above_one():
+    from scripts.run_e5_sweep import ALPHAS, GAMMAS, grid, run_name
+    runs = [run_name(v, a, g) for v, _, a, g in grid()]
+    assert len(runs) == len(set(runs)) == len(GAMMAS) * (len(ALPHAS) + 1)
+    assert 'diag__a1_g1' in runs and any('a2_' in r for r in runs)
+    x, y = toy()
+    base, steep = EigenFeCAM('diag', 1.0), EigenFeCAM('diag', 2.0)
+    base.update(x, y)
+    steep.update(x, y)
+    assert not torch.allclose(base.distances(x), steep.distances(x))
