@@ -67,7 +67,7 @@ def test_variant_names_are_unique_and_include_reference():
     assert len(set(names)) == len(names) and 'diag_a1_E1' in names
 
 
-@pytest.mark.parametrize('name', ['kaggle_e5_eigen_normalization', 'kaggle_e5_eigen_diagnosis'])
+@pytest.mark.parametrize('name', ['kaggle_e5_eigen_normalization', 'kaggle_e5_eigen_diagnosis', 'kaggle_e5_kappa'])
 def test_notebook_is_clean_and_compiles(name):
     path = ROOT / f'notebooks/{name}.ipynb'
     for cell in json.loads(path.read_text(encoding='utf-8'))['cells']:
@@ -107,3 +107,38 @@ def test_diagnosis_bins_add_up_and_summary_has_both_groups():
     summary = summarize(records)
     assert summary['base']['n_classes'] == 3
     assert summary['base']['ratio_test_over_train_in'] == pytest.approx(1.0)  # test == train
+
+
+def test_kappa_divides_only_base_distances():
+    from src.engine.e5_eigen_kappa import KappaFeCAM
+    x, y = toy(n_classes=6)
+    plain = EigenFeCAM('diag', 1.0)
+    scaled = KappaFeCAM('diag', 1.0, 1.25, [0, 1, 2])
+    plain.update(x, y)
+    scaled.update(x, y)
+    a, b = plain.distances(x), scaled.distances(x)
+    torch.testing.assert_close(b[:, :3], a[:, :3] / 1.25)
+    torch.testing.assert_close(b[:, 3:], a[:, 3:])
+    with pytest.raises(ValueError):
+        KappaFeCAM('diag', 1.0, 0.0, [0])
+
+
+def test_kappa_report_selects_on_one_seed():
+    from scripts.report_e5_kappa import selection, tables
+    from src.engine.e5_eigen_kappa import run_kappa
+    x, y = toy(n_classes=6)
+    tasks = [[0, 1, 2], [3, 4], [5]]
+    kappas = [1.0, 1.2]
+    test = []
+    for seed in (1, 2):
+        for k in (*kappas, 1.1):
+            r = run_kappa(CFG, tasks, x, y, x, y, 'diag_a1_E1', 'diag', 1.0, k)
+            r.update(backbone_seed=seed,
+                     run='diag_a1_E1__knatural' if k == 1.1 else f'diag_a1_E1__k{k:g}')
+            test.append(r)
+    results = {'test': test, 'kappas': kappas, 'variants': [{'variant': 'diag_a1_E1'}]}
+    out = tables(results)
+    assert set(out) == {1, 2, 'mean'} and out[1][0]['delta_Final'] == 0
+    rows = selection(results)
+    assert len(rows) == 2 and rows[0]['selected_on_seed'] == 1
+    assert rows[0]['selected_kappa'] in kappas
