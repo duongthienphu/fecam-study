@@ -67,10 +67,9 @@ def test_variant_names_are_unique_and_include_reference():
     assert len(set(names)) == len(names) and 'diag_a1_E1' in names
 
 
-def test_notebook_is_clean_and_compiles():
-    path = ROOT / 'notebooks/kaggle_e5_eigen_normalization.ipynb'
-    if not path.exists():
-        pytest.skip('notebook not written yet')
+@pytest.mark.parametrize('name', ['kaggle_e5_eigen_normalization', 'kaggle_e5_eigen_diagnosis'])
+def test_notebook_is_clean_and_compiles(name):
+    path = ROOT / f'notebooks/{name}.ipynb'
     for cell in json.loads(path.read_text(encoding='utf-8'))['cells']:
         if cell['cell_type'] == 'code':
             compile(''.join(cell['source']), cell['id'], 'exec')
@@ -94,3 +93,17 @@ def test_report_tables_cover_every_variant_and_seed():
     assert set(out) == {1, 2, 'mean'}
     assert out['mean'][0]['delta_Final'] == 0 and out['mean'][1]['Final_sd'] is not None
     assert len(diagnostics_rows(results)) == 4
+
+
+def test_diagnosis_bins_add_up_and_summary_has_both_groups():
+    from src.engine.e5_eigen_diag import diagnose_variant, fit, own_class_stats, summarize
+    x, y = toy(n_classes=6, n=40)
+    tasks = [[0, 1, 2], [3, 4, 5]]
+    clf = fit(CFG, x, y, 'diag', 1.0)
+    for d2, bins in own_class_stats(clf, x, y).values():
+        assert len(bins) == 4 and all(b >= 0 for b in bins) and d2 > 0
+    records = diagnose_variant(CFG, tasks, x, y, x, y, 'volume', None)
+    assert len(records) == 6 and {r['group'] for r in records} == {'base', 'incremental'}
+    summary = summarize(records)
+    assert summary['base']['n_classes'] == 3
+    assert summary['base']['ratio_test_over_train_in'] == pytest.approx(1.0)  # test == train
