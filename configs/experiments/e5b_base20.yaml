@@ -1,0 +1,39 @@
+experiment: e5b-base20
+protocol: cifar100-b20skip30-i10-paper-wd-v2
+seed: 1
+dataset:
+  name: uoft-cs/cifar100
+  revision: aadb3af77e9048adbea6b47c21a81e47dd092ae5
+  root: data
+split:
+  # Base = the first 20 classes of the 1993 order (a subset of the E5 base).
+  # The other 30 E5 base classes are dropped; tasks 1-5 are exactly E5's.
+  total_classes: 100
+  initial_classes: 20
+  increment: 10
+  class_order_seed: 1993
+  skip_classes: 30
+backbone: resnet18-cifar-cosine
+training:
+  # Same recipe as the B50 backbones.
+  epochs: 200
+  lr: 0.1
+  momentum: 0.9
+  weight_decay: 0.0001
+loader:
+  batch_size: 128
+  num_workers: 0
+  train_samples_per_class: null
+  test_samples_per_class: null
+classifier:
+  name: fecam
+  covariance_mode: classwise
+  full_covariance: true
+  tukey_beta: 0.5
+  normalize_features: true
+  normalize_prototypes: true
+  shrinkage_gamma1: 1.0
+  shrinkage_gamma2: 1.0
+  correlation_normalization: true
+e5b:
+  alphas: [0.0, 0.5, 1.0]  # shared alpha, as the E5 main table
