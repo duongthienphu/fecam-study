@@ -1,0 +1,96 @@
+"""E5-eigen: eigenvalue-based covariance normalization."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.engine.e5_eigen import VARIANTS, EigenFeCAM, reshape_spectrum, run_variant  # noqa: E402
+from src.models.fecam import FeCAM  # noqa: E402
+from tests.test_e5 import CFG, toy  # noqa: E402
+
+
+def spd(d=12, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    a = torch.randn(d, d, generator=g, dtype=torch.float64)
+    return a @ a.T + 0.1 * torch.eye(d, dtype=torch.float64)
+
+
+def test_spectrum_transforms():
+    s = spd()
+    lam = torch.linalg.eigvalsh(s)
+    trace = torch.linalg.eigvalsh(reshape_spectrum(s, 'trace', None))
+    assert trace.mean().item() == pytest.approx(1.0)
+    volume = torch.linalg.eigvalsh(reshape_spectrum(s, 'volume', None))
+    assert volume.log().sum().item() == pytest.approx(0.0, abs=1e-9)
+    torch.testing.assert_close(reshape_spectrum(s, 'power', 1.0), s)
+    torch.testing.assert_close(reshape_spectrum(s, 'power', 0.0),
+                               torch.eye(12, dtype=torch.float64))
+    low = torch.linalg.eigvalsh(reshape_spectrum(s, 'lowrank', 3))
+    torch.testing.assert_close(low[-3:], lam[-3:])
+    assert torch.allclose(low[:-3], lam[:-3].mean())
+    assert low.sum().item() == pytest.approx(lam.sum().item())  # trace preserved
+    with pytest.raises(ValueError):
+        reshape_spectrum(s, 'lowrank', 12)
+
+
+def test_diag_and_power_one_match_fecam():
+    x, y = toy()
+    ref1, ref0 = FeCAM(), FeCAM(corr_norm_alpha=0.0)
+    ref1.update(x, y)
+    ref0.update(x, y)
+    for method, param, ref in (('diag', 1.0, ref1), ('diag', 0.0, ref0), ('power', 1.0, ref0)):
+        model = EigenFeCAM(method, param)
+        model.update(x, y)
+        torch.testing.assert_close(model.distances(x), ref.distances(x), rtol=1e-6, atol=1e-8)
+
+
+def test_run_variant_reports_diagnostics():
+    x, y = toy(n_classes=6)
+    tasks = [[0, 1, 2], [3, 4], [5]]
+    result = run_variant(CFG, tasks, x, y, x, y, 'trace', 'trace', None)
+    assert len(result['sessions']) == 3 and result['variant'] == 'trace'
+    d = result['diagnostics']
+    assert {'own_d2_base_median', 'own_d2_inc_median', 'base_group_known_acc',
+            'inc_group_known_acc', 'base_to_inc', 'inc_to_base'} <= d.keys()
+    # the group-known accuracy cannot be lower than the unrestricted one
+    assert d['base_group_known_acc'] >= result['final_base_acc'] - 1e-9
+
+
+def test_variant_names_are_unique_and_include_reference():
+    names = [v[0] for v in VARIANTS]
+    assert len(set(names)) == len(names) and 'diag_a1_E1' in names
+
+
+def test_notebook_is_clean_and_compiles():
+    path = ROOT / 'notebooks/kaggle_e5_eigen_normalization.ipynb'
+    if not path.exists():
+        pytest.skip('notebook not written yet')
+    for cell in json.loads(path.read_text(encoding='utf-8'))['cells']:
+        if cell['cell_type'] == 'code':
+            compile(''.join(cell['source']), cell['id'], 'exec')
+            assert cell['outputs'] == [] and cell['execution_count'] is None
+
+
+def test_report_tables_cover_every_variant_and_seed():
+    from scripts.report_e5_eigen import diagnostics_rows, tables
+    x, y = toy(n_classes=6)
+    tasks = [[0, 1, 2], [3, 4], [5]]
+    variants = (('diag_a1_E1', 'diag', 1.0), ('trace', 'trace', None))
+    test = []
+    for seed in (1, 2):
+        for name, method, param in variants:
+            r = run_variant(CFG, tasks, x, y, x, y, name, method, param)
+            r['backbone_seed'] = seed
+            test.append(r)
+    results = {'test': test, 'tasks': tasks,
+               'variants': [{'variant': n} for n, _, _ in variants]}
+    out = tables(results)
+    assert set(out) == {1, 2, 'mean'}
+    assert out['mean'][0]['delta_Final'] == 0 and out['mean'][1]['Final_sd'] is not None
+    assert len(diagnostics_rows(results)) == 4

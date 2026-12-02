@@ -31,18 +31,20 @@ def make_classifier(classifier_cfg):
     )
 
 
-def run_incremental(classifier_cfg, tasks, fit_x, fit_y, eval_x, eval_y, alpha_base, alpha_inc):
+def run_incremental(classifier_cfg, tasks, fit_x, fit_y, eval_x, eval_y, alpha_base, alpha_inc,
+                    classifier=None):
     """Learn tasks in order and evaluate on seen classes after each one.
 
     Mirrors the evaluate loop of scripts/run_experiment.py (seen accuracy is the
     task-size weighted mean of per-task accuracies) and adds per-group accuracy.
+    Pass `classifier` (and alpha=None) to evaluate another FeCAM variant.
     """
     fit_y, eval_y = torch.as_tensor(fit_y), torch.as_tensor(eval_y)
     eval_np = eval_y.numpy()
     base_classes = set(tasks[0])
     task_of = {c: t for t, task in enumerate(tasks) for c in task}
     task_sizes = [len(task) for task in tasks]
-    classifier = make_classifier(classifier_cfg)
+    classifier = classifier or make_classifier(classifier_cfg)
     metrics = CLMetrics(len(tasks), task_sizes=task_sizes)
     sessions = []
     for task_id, task in enumerate(tasks):

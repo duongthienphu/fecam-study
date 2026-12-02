@@ -162,9 +162,8 @@ class FeCAM:
     def _transform(self, h: Tensor) -> Tensor:
         return h.sqrt() if self._config.transform == "sqrt" else h
 
-    def _build_factor(self, covariance: Tensor, class_id: int,
-                      alpha: float) -> tuple[Tensor, float]:
-        """Shrink, (partially) correlation-normalize with level alpha, then factor."""
+    def _shrink(self, covariance: Tensor, class_id: int) -> Tensor:
+        """Eq. (8) shrinkage; returns a symmetric matrix with positive diagonal."""
         d = covariance.shape[0]
         covariance = (covariance + covariance.T) / 2
         eye = torch.eye(d, dtype=covariance.dtype, device=covariance.device)
@@ -180,6 +179,12 @@ class FeCAM:
                 f"Class {class_id}: invalid shrunk covariance (nonfinite or nonpositive diagonal). "
                 "Check constant features, sample counts and shrinkage parameters."
             )
+        return shrunk
+
+    def _build_factor(self, covariance: Tensor, class_id: int,
+                      alpha: float) -> tuple[Tensor, float]:
+        """Shrink, (partially) correlation-normalize with level alpha, then factor."""
+        shrunk = self._shrink(covariance, class_id)
         if alpha > 0:
             std = shrunk.diagonal().sqrt()
             scale = std if alpha == 1.0 else std.pow(alpha)  # D^(alpha/2)
@@ -187,8 +192,13 @@ class FeCAM:
             shrunk = (shrunk + shrunk.T) / 2
             if not torch.isfinite(shrunk).all().item():
                 raise ValueError(f"Class {class_id}: correlation normalization overflowed.")
+        return self._cholesky(shrunk, class_id)
+
+    def _cholesky(self, matrix: Tensor, class_id: int) -> tuple[Tensor, float]:
+        """Lower Cholesky factor, adding the smallest jitter that succeeds."""
+        eye = torch.eye(matrix.shape[0], dtype=matrix.dtype, device=matrix.device)
         for jitter in self._config.jitter_schedule:
-            factor, info = torch.linalg.cholesky_ex(shrunk + jitter * eye)
+            factor, info = torch.linalg.cholesky_ex(matrix + jitter * eye)
             if info.item() == 0 and torch.isfinite(factor).all().item():
                 return factor, jitter
         raise ValueError(
