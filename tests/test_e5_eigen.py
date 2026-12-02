@@ -145,6 +145,7 @@ def test_kappa_report_selects_on_one_seed():
 
 
 def test_sweep_grid_and_alpha_above_one():
+    sys.path.insert(0, str(ROOT / 'scripts'))
     from scripts.run_e5_sweep import ALPHAS, GAMMAS, grid, run_name
     runs = [run_name(v, a, g) for v, _, a, g in grid()]
     assert len(runs) == len(set(runs)) == len(GAMMAS) * (len(ALPHAS) + 1)
