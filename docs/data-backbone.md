@@ -1,24 +1,23 @@
 # Chạy pipeline dữ liệu/backbone
 
-Đọc [protocol đã chốt](protocol.md) trước khi đổi cấu hình. Cần Python 3.10+; môi trường kiểm chứng được ghi trong [validation](data-backbone-validation.md). Chạy các lệnh bên dưới từ thư mục gốc `fecam-study`.
+Đọc [protocol đã chốt](protocol.md) trước khi đổi cấu hình. Cần Python 3.12 (đã kiểm chứng với 3.12.10); môi trường kiểm chứng được ghi trong [validation](data-backbone-validation.md). Chạy các lệnh bên dưới từ thư mục gốc `fecam-study`.
 
 ## Cài đặt
 
-Windows PowerShell, NVIDIA GPU:
+Windows PowerShell:
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python -m pip install torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Máy chỉ có CPU: thay index PyTorch bằng `https://download.pytorch.org/whl/cpu`. Linux dùng `.venv/bin/python`. Không cần tải pretrained weights. Cặp phiên bản và index theo [hướng dẫn PyTorch](https://pytorch.org/get-started/previous-versions/#v271).
+`requirements.txt` ghim `torch==2.15.0` và `torchvision==0.29.2`, nên một lệnh trên là đủ. Môi trường này là bản chạy local (Python 3.12.10, torch CPU); các notebook Kaggle dùng môi trường có sẵn của Kaggle (torch 2.11.0, Python 3.13) và không đọc `requirements.txt`. Linux dùng `.venv/bin/python`. Không cần tải pretrained weights.
 
 ## Kiểm tra và chuẩn bị dữ liệu
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -v
-.venv\Scripts\python src/scripts/run_experiment.py prepare --config configs/reproduction/cifar100_fecam.yaml --output outputs/data-prepare
+.venv\Scripts\python scripts/run_experiment.py prepare --config configs/reproduction/cifar100_fecam.yaml --output outputs/data-prepare
 ```
 
 `prepare` tải CIFAR-100 từ revision Hugging Face cố định, kiểm tra số mẫu/lớp và tạo manifest/order/task counts. Chạy lại được bằng output mới; thư mục output cũ sẽ bị từ chối để tránh ghi đè. Prepared Arrow cache nằm trong `data/`, được tái sử dụng khi tải lại; Hub có thể lưu thêm metadata/source cache trong thư mục Hugging Face mặc định của người dùng. Nếu cache hỏng hoặc tải thất bại, lệnh trả lỗi thay vì chuyển nguồn âm thầm.
